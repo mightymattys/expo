@@ -3,6 +3,20 @@
 expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas Cupr
 (MIT). Versions before 0.6.0 are sous-chef history; the fork begins at 0.6.0.
 
+## 0.24.1 - 2026-12-02 - the sol promotion ended
+
+- **`gpt-5.6-sol` is back at list price.** Its promotion ended on November 30, 2026, and
+  the pricing and model pages now list $5/$30 per MTok short-context and $10/$45 long,
+  a $17.50 blend where the table carried $12
+  ([pricing](https://developers.openai.com/api/docs/pricing),
+  [model page](https://developers.openai.com/api/docs/models/gpt-5.6-sol)). No route uses
+  it; the row and the `gpt-daybreak-blue-latest` alias row that follows it exist so older
+  ledger rows stay priceable. Receipts already written keep their figures.
+- **Every other row was re-verified on 2026-12-02 and none moved.** OpenAI lists nothing
+  newer than the GPT-6.2 family and Anthropic nothing newer than Fable 5.2; Fable 5, 5.1
+  and Opus 5 are still listed, so the $30 Fable reference stands. Both Daybreak aliases
+  still map to the same snapshots.
+
 ## 0.24.0 - 2026-11-17 - sol and astra move to 6.2
 
 - **The `sol` tier runs on `gpt-6.2-sol`.** fire, taste's reviewer pin, mise's

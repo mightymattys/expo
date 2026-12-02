@@ -1,6 +1,6 @@
 # expo benchmark report
 
-Price table as of: 2026-11-17.
+Price table as of: 2026-12-02.
 
 Pricing is in API-list terms, using the 50/50 blend in `skills/receipts/references/prices.md`.
 

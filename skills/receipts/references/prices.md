@@ -1,4 +1,4 @@
-# Rough price table - API list; every row verified 2026-11-17
+# Rough price table - API list; every row verified 2026-12-02
 
 For receipt estimates only. Job logs report the worker's uncached input + output
 combined, with no in/out split, so receipts price tokens at the 50/50 blend
@@ -38,7 +38,7 @@ https://developers.openai.com/api/docs/models/gpt-5.6-luna.
 | gpt-6.1-sol | 4.00 | 15.00 |
 | gpt-6-sol | 4.00 | 15.00 |
 | gpt-6-luna | 0.20 | 0.75 |
-| gpt-5.6-sol | 8.00 | 30.00 |
+| gpt-5.6-sol | 10.00 | 45.00 |
 | gpt-5.6-terra | 4.00 | 18.00 |
 | gpt-5.6-luna | 0.40 | 1.80 |
 
@@ -59,8 +59,8 @@ unstated.
 
 | Model | In $/MTok | Out $/MTok | 50/50 blend $/MTok | Source |
 |---|---|---|---|---|
-| gpt-5.6-sol | 4.00 | 20.00 | 12.00 | https://developers.openai.com/api/docs/models; price: https://developers.openai.com/api/docs/pricing - "GPT-5.6 Sol's promotional pricing is available until November 30, 2026."; re-verify after that date |
-| gpt-daybreak-blue-latest | 4.00 | 20.00 | 12.00 | https://developers.openai.com/api/docs/pricing (price); mapping: https://developers.openai.com/api/docs/models/gpt-daybreak-blue-latest - alias of gpt-5.6-sol as of 2026-11-17, deprecated by OpenAI |
+| gpt-5.6-sol | 5.00 | 30.00 | 17.50 | https://developers.openai.com/api/docs/models/gpt-5.6-sol; https://developers.openai.com/api/docs/pricing - list price after the promotion ($4/$20) ended on November 30, 2026; neither page mentions a promotion as of 2026-12-02 |
+| gpt-daybreak-blue-latest | 5.00 | 30.00 | 17.50 | https://developers.openai.com/api/docs/pricing (price); mapping: https://developers.openai.com/api/docs/models/gpt-daybreak-blue-latest - alias of gpt-5.6-sol as of 2026-12-02, deprecated by OpenAI |
 | gpt-6.2-sol | 2.00 | 10.00 | 6.00 | https://developers.openai.com/api/docs/models/gpt-6.2-sol - short-context rates; https://developers.openai.com/api/docs/pricing |
 | gpt-6.2-astra | 8.00 | 40.00 | 24.00 | https://developers.openai.com/api/docs/models/gpt-6.2-astra - short-context rates; https://developers.openai.com/api/docs/pricing |
 | gpt-6.1-terra | 1.00 | 5.00 | 3.00 | https://developers.openai.com/api/docs/models/gpt-6.1-terra - short-context rates; https://developers.openai.com/api/docs/pricing |
@@ -69,7 +69,7 @@ unstated.
 | gpt-6-luna | 0.10 | 0.50 | 0.30 | https://developers.openai.com/api/docs/pricing - short-context rates |
 | gpt-6-astra | 10.00 | 50.00 | 30.00 | https://developers.openai.com/api/docs/models/gpt-6-astra - short-context rates; in the Codex model list as of 2026-09-07 |
 | gpt-5.6-cyber | 12.50 | 75.00 | 43.75 | https://developers.openai.com/api/docs/pricing |
-| gpt-daybreak-red-latest | 12.50 | 75.00 | 43.75 | https://developers.openai.com/api/docs/pricing (price); mapping: https://developers.openai.com/api/docs/models/gpt-daybreak-red-latest - alias of gpt-5.6-cyber as of 2026-11-17, deprecated by OpenAI |
+| gpt-daybreak-red-latest | 12.50 | 75.00 | 43.75 | https://developers.openai.com/api/docs/pricing (price); mapping: https://developers.openai.com/api/docs/models/gpt-daybreak-red-latest - alias of gpt-5.6-cyber as of 2026-12-02, deprecated by OpenAI |
 | gpt-5.6-terra | 2.00 | 12.00 | 7.00 | https://developers.openai.com/api/docs/models/gpt-5.6-terra |
 | gpt-5.6-luna | 0.20 | 1.20 | 0.70 | https://developers.openai.com/api/docs/models/gpt-5.6-luna |
 | claude-fable-5 | 10.00 | 50.00 | 30.00 | https://platform.claude.com/docs/en/about-claude/pricing |
