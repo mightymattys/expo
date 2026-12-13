@@ -3,6 +3,16 @@
 expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas Cupr
 (MIT). Versions before 0.6.0 are sous-chef history; the fork begins at 0.6.0.
 
+## Unreleased
+
+- **Standard API prices re-verified on 2026-12-13.** All existing rates and both
+  Daybreak alias targets held. GPT-6.3 Astra is now available in Codex at the same
+  Standard API rates as GPT-6.2 Astra ($8 input and $40 output per MTok for short
+  context, $16 and $60 for long context). Expo's override still pins GPT-6.2 Astra.
+  [OpenAI pricing](https://developers.openai.com/api/docs/pricing),
+  [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
+  [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+
 ## 0.24.1 - 2026-12-02 - the sol promotion ended
 
 - **`gpt-5.6-sol` is back at list price.** Its promotion ended on November 30, 2026, and
