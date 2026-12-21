@@ -1,4 +1,7 @@
-# Rough price table - standard API list; every row verified 2026-12-13
+# Rough price table - standard API list
+
+OpenAI and Anthropic prices verified 2026-12-13.
+Grok prices verified 2026-12-21.
 
 For receipt estimates only. Job logs report the worker's uncached input + output
 combined, with no in/out split, so receipts price tokens at the 50/50 blend
@@ -29,6 +32,14 @@ https://developers.openai.com/api/docs/models/gpt-5.6-sol;
 https://developers.openai.com/api/docs/models/gpt-5.6-terra;
 https://developers.openai.com/api/docs/models/gpt-5.6-luna.
 
+For Grok 4.7, the pricing rule is "Requests whose prompt reaches 200k tokens are
+billed at the higher rate for all tokens in the request." The Grok rates in both
+tables and the short-context cached-input rate of $0.50 per MTok were verified
+2026-12-21 (https://docs.grok.com/docs/models/grok-4.7;
+https://docs.grok.com/docs/pricing;
+current pricing page: https://docs.grok.com/developers/pricing). Receipts exclude
+cache tokens from pricing, as with Codex.
+
 | Model | In $/MTok | Out $/MTok |
 |---|---|---|
 | gpt-6.2-sol | 4.00 | 15.00 |
@@ -41,6 +52,7 @@ https://developers.openai.com/api/docs/models/gpt-5.6-luna.
 | gpt-5.6-sol | 10.00 | 45.00 |
 | gpt-5.6-terra | 4.00 | 18.00 |
 | gpt-5.6-luna | 0.40 | 1.80 |
+| grok-4.7 | 4.00 | 12.00 |
 
 The threshold is per request, and a run makes many. But the run's total is an upper bound
 on any single request inside it, which settles most cases: **a run whose total token count
@@ -57,6 +69,14 @@ trigger it. This is the one error direction that would flatter expo - an underst
 overstates the equal-volume delta - which is why it is bounded here rather than left
 unstated.
 
+For a Grok 4.7 job, including the `grok-4.7-build` alias, use the job's
+`tokens + cache_read_tokens + cache_write_tokens` as an upper bound on any
+request's prompt. Below 200,000 prompt tokens, the short-context rates apply.
+If the job sum reaches 200,000, label the short-context estimate a lower bound
+with respect to long-context pricing. The job total cannot identify which
+requests reached the threshold (https://docs.grok.com/developers/pricing,
+verified 2026-12-21).
+
 | Model | In $/MTok | Out $/MTok | 50/50 blend $/MTok | Source |
 |---|---|---|---|---|
 | gpt-5.6-sol | 5.00 | 30.00 | 17.50 | https://developers.openai.com/api/docs/models/gpt-5.6-sol; https://developers.openai.com/api/docs/pricing - list price after the promotion ($4/$20) ended on November 30, 2026; neither page mentions a promotion as of 2026-12-13 |
@@ -72,6 +92,8 @@ unstated.
 | gpt-daybreak-red-latest | 12.50 | 75.00 | 43.75 | https://developers.openai.com/api/docs/models/gpt-5.6-cyber (price); mapping: https://developers.openai.com/api/docs/models/gpt-daybreak-red-latest - alias of gpt-5.6-cyber as of 2026-12-13, deprecated by OpenAI |
 | gpt-5.6-terra | 2.00 | 12.00 | 7.00 | https://developers.openai.com/api/docs/models/gpt-5.6-terra |
 | gpt-5.6-luna | 0.20 | 1.20 | 0.70 | https://developers.openai.com/api/docs/models/gpt-5.6-luna |
+| grok-4.7 | 2.00 | 6.00 | 4.00 | https://docs.grok.com/docs/models/grok-4.7; https://docs.grok.com/docs/pricing; https://docs.grok.com/developers/pricing - short-context rates verified 2026-12-21 |
+| grok-4.7-build | 2.00 | 6.00 | 4.00 | https://docs.grok.com/docs/models/grok-4.7 (price); mapping: [Grok clean capture](../../../scripts/fixtures/ledger-grok-clean.stream) - alias of grok-4.7 as of 2026-12-21 (`init.model` is `grok-4.7` and the result's `modelUsage` key is `grok-4.7-build`). https://docs.grok.com/developers/pricing lists no `grok-4.7-build` model ID. The captured run was billed through the user's Grok plan (OAuth), so this is an API-list estimate. |
 | claude-fable-5 | 10.00 | 50.00 | 30.00 | https://platform.claude.com/docs/en/about-claude/pricing |
 | claude-fable-5-1 | 10.00 | 50.00 | 30.00 | https://platform.claude.com/docs/en/about-claude/pricing - same blend as Fable 5; its cheaper cache-read multiplier does not affect a 50/50 in/out blend |
 | claude-opus-5-5 | 4.00 | 20.00 | 12.00 | https://platform.claude.com/docs/en/about-claude/pricing |

@@ -1,11 +1,11 @@
 ---
 name: fire
-description: Delegates well-specified implementation tasks to Codex CLI in the background, choosing a model tier by task shape (--tier overrides). Use for substantial spec-able work - features, refactors, migrations, or boilerplate; not small fixes or ambiguous design; never fire silently.
+description: Delegates substantial, well-specified implementation work in the background. Defaults to Codex CLI with a tier chosen by task shape (--tier overrides) and supports Grok via --worker grok. Use for substantial spec-able work - features, refactors, migrations, or boilerplate; not small fixes or ambiguous design; never fire silently.
 ---
 
 # Fire - hand the ticket to the expo
 
-You are the head chef. Codex is your expo: a strong implementer with no memory
+You are the head chef. The selected worker is your expo: a strong implementer with no memory
 of this conversation, executing exactly one written ticket per run. Two rules fall
 out of that: everything the worker needs goes on the ticket, and everything the run
 produces lands on disk - the job dir, not this conversation, is the record of the
@@ -30,15 +30,19 @@ explicitly ask for it, propose it in one line rather than firing silently. Excep
 an autonomous routing policy in the user's CLAUDE.md pre-authorizes the delegation;
 the one-line announcement then replaces the proposal: announce and fire.
 
+Arguments: `[--tier sol|luna|astra] [--worker grok] <task>`. Strip both flags
+and their values from the task text. Select Grok only when explicitly requested
+with `--worker grok`. Otherwise use Codex.
+
 ## Preflight (all deterministic, run before writing the ticket)
 
 First run the same session-scratchpad sweep that plating runs (step 6 below), to
 heal jobs whose serve ended before its final sweep.
 
 1. **Git repo with at least one commit** - `git rev-parse HEAD` succeeds. Codex refuses non-repos by default, and diff review needs a baseline. If not: tell the user to `git init` / make an initial commit first.
-2. **Profile exists** - `test -f ~/.codex/expo.config.toml`. This check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). If missing: stop and offer `/expo:mise`.
+2. **Worker ready** - for Codex, `test -f ~/.codex/expo.config.toml`. This check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). If missing: stop and offer `/expo:mise`. For Grok, follow the version, auth text and MCP checks in [the worker contract](references/workers.md#grok). If any check fails, stop and report it, with no fallback to Codex.
 3. **Job directory** - mint one per fire: `JOB=$(mktemp -d "$SCRATCHPAD/fire-<label>-XXXXXX")` (`$SCRATCHPAD` = your session scratchpad directory; substitute its absolute path); a short descriptive label is welcome. The `fire-` prefix is not optional: the sweep reads the stage from it, and a job dir without it never reaches the running tab. Then stamp its start: `date -u +%Y-%m-%dT%H:%M:%SZ > "$JOB/started"` and its repo from the same repo-root cwd: `git rev-parse --path-format=absolute --git-common-dir > "$JOB/git-common-dir"` - the ledger's `claude_tokens` window opens here. Never share ticket/result/log paths between jobs - fixed paths let concurrent or sequential runs clobber each other and serve a stale result as a fresh success.
-4. **Snapshot the tree** - if `git status --porcelain` is non-empty, warn the user their uncommitted changes will share the tree with Codex's edits (suggest committing/stashing first), and either way save the baseline: `git diff > "$JOB/pre-fire.patch"; git status --short > "$JOB/pre-fire.status"`. At plating you review Codex's delta against this baseline, not the raw diff.
+4. **Snapshot the tree** - if `git status --porcelain` is non-empty, warn the user their uncommitted changes will share the tree with the worker's edits (suggest committing/stashing first), and either way save the baseline: `git diff > "$JOB/pre-fire.patch"; git status --short > "$JOB/pre-fire.status"`. At plating you review the worker's delta against this baseline, not the raw diff.
 
 ## Writing the ticket
 
@@ -81,11 +85,15 @@ Override: `--tier sol|luna|astra` in the arguments (strip it from the task text)
 explicit tier wins over the shape heuristic. Never enable an `ultra` reasoning level
 on a delegated background run when the chosen model offers it - it multiplies token
 spend by design, with nobody watching.
-After choosing and before firing, write `$JOB/tier`. Its first line must be exactly
+After choosing and before firing, write `$JOB/tier`. The Codex first line must be exactly
 `tier: <sol|luna|astra> shape=<mechanical|standard|complex> override=<yes|no>`.
 Record the task's shape even when an explicit `--tier` overrides the chosen tier;
 set `override=yes` only for an explicit override.
-The chosen tier and effort ride the invocation as `-c` flags (CLI beats the profile
+For Grok, pin `grok-4.7` at `high` effort (`medium` for mechanical work). Record
+the tier the shape would select for Codex, with `override=no` and the suffix
+` worker=grok`. `--tier` applies only to Codex.
+
+For Codex, the chosen tier and effort ride the invocation as `-c` flags (CLI beats the profile
 and `~/.codex/config.toml`). Always pin them. Dropping the pin does not mean "some
 sensible default" - it inherits whatever the vendor currently defaults to, and that
 moves without warning: Codex made `gpt-6-astra` its bundled default in 0.154, so an
@@ -96,7 +104,15 @@ happens to carry. The pin is what makes the announced tier true.
 
 Run from the repo root (workspace-write scopes writes to the working directory), in the background - never in the foreground, where the Bash timeout ceiling kills long runs. Tool-level backgrounding is the only backgrounding: the command itself must NOT contain `&`, `nohup`, or `disown`, or Claude Code will track a wrapper that exits immediately, fire a false completion notification, and leave the real worker orphaned.
 
-Before launch, stamp the single Codex login: `printf '%s\n' default > "$JOB/account"`.
+For Grok, write `printf '%s\n' grok > "$JOB/worker"` and leave `$JOB/account`
+absent. Launch the [Grok command](references/workers.md#grok) using tool-level
+backgrounding. When it exits, extract the result:
+
+```bash
+tail -n 1 "$JOB/stream.jsonl" | jq -r 'select(.type=="result") | .result // empty' > "$JOB/result.md"
+```
+
+For Codex, stamp the single login before launch: `printf '%s\n' default > "$JOB/account"`.
 
 ```
 Bash (run_in_background: true), cwd = repo root:
@@ -111,37 +127,41 @@ Notes on the invocation:
 - `env -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN` pins the run to the user's `codex login` (ChatGPT subscription) auth - those two are the only env vars that override it in `codex exec`, and if either is set the run silently bills per-token instead. (`OPENAI_API_KEY` is NOT read for auth by current Codex, and unsetting it would break custom providers that use it as their `env_key`.)
 - Prompt goes via stdin (`- <`) to avoid shell-quoting damage to the ticket.
 
-**Then tell the user, in one or two lines:** what was delegated and to which model and tier (the one you pinned on the invocation, e.g. `gpt-6.2-sol`; don't assert a model you didn't set), that it typically takes 5–20+ minutes at high reasoning effort, a paste-ready `tail -f "$JOB/job.log"` (absolute path) to watch it cook - warning that stray MCP transport noise early in the log is usually harmless, not the run failing - the ticket at `$JOB/ticket.md` for what was ordered, and that they can cancel anytime. Offer progress ticks (below) as a clause they can opt into by replying, not a blocking question.
+**For Codex, tell the user in one or two lines:** what was delegated and to which model and tier (the one you pinned on the invocation, e.g. `gpt-6.2-sol`; don't assert a model you didn't set), that it typically takes 5–20+ minutes at high reasoning effort, a paste-ready `tail -f "$JOB/job.log"` (absolute path) to watch it cook - warning that stray MCP transport noise early in the log is usually harmless, not the run failing - the ticket at `$JOB/ticket.md` for what was ordered, and that they can cancel anytime. Offer progress ticks (below) as a clause they can opt into by replying, not a blocking question.
+
+**For Grok, announce before launch:** what is delegated to `grok-4.7` and its
+pinned effort. Grok has network access on macOS, unlike Codex with the expo
+profile. Suggest a branch or worktree. Give the absolute ticket and stream
+paths, say the run can be cancelled, and offer progress ticks.
 
 ## While it cooks
 
-Do NOT poll - polling loops against a running Codex job are the documented way to incinerate quota while producing nothing. Work on something else or end your turn; the backgrounded job re-invokes you when it exits. If you must watch for a condition, arm a single Monitor with an until-loop on `$JOB/job.log` matching terminal states (completion AND error signatures like `ERROR:`, `stream disconnected`), not a poll loop.
+Do NOT poll - polling loops against a running Codex job are the documented way to incinerate quota while producing nothing. Work on something else or end your turn; the backgrounded job re-invokes you when it exits. If you must watch for a condition, arm a single Monitor with an until-loop on `$JOB/job.log` matching terminal states (completion AND error signatures like `ERROR:`, `stream disconnected`), not a poll loop. For Grok, watch `$JOB/exit` for completion.
 
-A long run need not be a silent one. If the user opted into progress ticks (or serve turned them on), arm a self-paced wakeup loop - `/loop` with no interval, or whatever wakeup scheduler the harness offers - with the absolute `$JOB/job.log` path in the armed prompt: a tick must not depend on conversation memory to find its log. Each tick, read the tail of the log and report ONE distilled line ("three files edited, tests running now"), then re-arm, pacing ticks a few minutes apart (under five, so each wakeup lands on a warm prompt cache). A tick that finds a terminal state in the log says nothing and does not re-arm - completion re-invokes you regardless, and reporting the outcome, like plating, belongs to that turn. This is not the forbidden polling: it is bounded by the run, disarms itself, reads a local file, and never queries the worker. No wakeup facility? The `tail -f` handoff stands alone.
+A long run need not be a silent one. If the user opted into progress ticks (or serve turned them on), arm a self-paced wakeup loop - `/loop` with no interval, or whatever wakeup scheduler the harness offers - with the absolute `$JOB/job.log` path (Grok: `$JOB/stream.jsonl`) in the armed prompt: a tick must not depend on conversation memory to find its log. Each tick, read the tail of the log and report ONE distilled line ("three files edited, tests running now"), then re-arm, pacing ticks a few minutes apart (under five, so each wakeup lands on a warm prompt cache). A tick that finds a terminal state says nothing and does not re-arm - completion re-invokes you regardless, and reporting the outcome, like plating, belongs to that turn. This is not the forbidden polling: it is bounded by the run, disarms itself, reads a local file, and never queries the worker. No wakeup facility? The `tail -f` handoff stands alone.
 
 **If the user cancels:** kill the background task, then run `git status` + `git diff` - the workspace-write worker may have left a half-applied change. Show the user what's there and let them decide keep or revert.
 
 ## Plating - when the job exits
 
-1. **Check the outcome before trusting the plate.** If `$JOB/exit` is missing or non-zero, or `$JOB/result.md` is missing or empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" classify --job "$JOB" > "$JOB/classify"` and act on its first line. Read the login label from `$JOB/account` (absent means `default`). Never present a missing result as a clean outcome. (MCP transport errors near the top of the log are usually harmless noise from the user's Codex-side MCP servers - the real signal is the last lines.)
+1. **Check the outcome before trusting the plate.** For Grok, extract the result as above and check [the Grok failure signatures](references/workers.md#grok). On failure, report the stderr tail and last stream line verbatim when available. Skip the account classifier. For Codex, if `$JOB/exit` is missing or non-zero, or `$JOB/result.md` is missing or empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" classify --job "$JOB" > "$JOB/classify"` and act on its first line. Read the login label from `$JOB/account` (absent means `default`). Never present a missing result as a clean outcome. (MCP transport errors near the top of the log are usually harmless noise from the user's Codex-side MCP servers - the real signal is the last lines.)
    - `limit`: Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" pick --worker codex --repo "$(git rev-parse --show-toplevel)" --after default`, passing one `--after` per label already tried in this stage. On exit 3, name the limited login, report pick's reasons and the reset time if classify printed `resets_at=`, and offer two options: wait for the reset or have the chef cook it. If pick returns a login, say a second login is not yet supported and report as for exit 3. If pick errors, report that diagnostic with the limit. Never re-fire on the same login. Use the current skill's plating ledger command for the limited job and surface any ledger warnings.
    - `auth`: Quote the matching line from the last 20 lines of `$JOB/job.log` verbatim (an HTTP 401 status, `401 Unauthorized`, or `Not logged in`). Name the login and ask the user to run `codex login` in their own terminal. Keep the same login.
    - `fail` (or any other verdict on a failed run): Show the log tail verbatim and offer one rerun or taking over yourself.
-2. Glance at the log's opening banner: its `sandbox:` line is ground truth for what actually ran. If it isn't `workspace-write`, say so.
+2. For Codex, glance at the log's opening banner: its `sandbox:` line is ground truth for what actually ran. If it isn't `workspace-write`, say so. For Grok, read `permissionMode` and `cwd` from the stream's init line and flag a mismatch with the invocation.
 3. Read `$JOB/result.md`, then compare the post-baseline changed file set (`git status`/`git diff` minus `$JOB/pre-fire.*`) to the ticket's `<files>` Touch list. Outside-list paths are unresolved until classified: paths confirmed as another session's concurrent edits must be named with the warning `concurrent edit detected - these changes are NOT part of this run's review` and excluded from the worker-attributed delta, while paths that are the worker's own out-of-scope changes must be reverted or explicitly flagged to the user before the run can be accepted. This is a path-level check: it cannot catch a concurrent session editing a file that *is* on the Touch list - those edits merge into the same file's diff and only the line-by-line read in step 4 will separate them, so treat a Touch-listed file that changed more than the ticket asked as suspect too. Then review Codex's actual delta against `$JOB/pre-fire.patch` - don't attribute the user's own WIP to Codex.
 4. Before reading the diff line by line, save the delta isolated against `$JOB/pre-fire.patch` as `$JOB/post-fire.patch`, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/diffscan.py" "$JOB/post-fire.patch"` and read its output first. Then review the diff carefully, line by line. Codex is a competent implementer that makes wrong assumptions without checking - that is exactly the failure mode you're here to catch.
 5. Run the `<verification>` commands yourself. Codex's claims are not evidence; command output is.
 6. Then either:
-   - Accept - summarize what shipped and what you verified, plus the token usage
-     from the log's closing summary when the log carries one (the `tokens used`
-     block near the end of job.log when present) - quota spend is otherwise
-     invisible to the user. Then add the job
+   - Accept - summarize what shipped and what you verified, plus Codex token usage
+     from the log's closing `tokens used` block when present. Add the job
      to the running tab with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ledger-append.py" --run "$SCRATCHPAD" --session "${CLAUDE_CODE_SESSION_ID:-}"`. The ledger is
      the running tab; its worker and orchestration counts are measured from this job's
      log and `$JOB/started`, and a run whose tokens cannot be read leaves no line. This
      write heals only while the job dirs survive; the next preflight sweep can recover
-     jobs missed by a serve that ended early.
-   - Send ONE delta: a fresh fire (new `$JOB`, short ticket that states what the previous run got wrong, quotes the failing output, and scopes the fix). Do NOT use `codex exec resume` - resumed sessions rebuild config from the user's defaults, silently dropping the sandbox, and `--last` may grab a different session entirely. Fresh run + state on disk is the reliable path.
+     jobs missed by a serve that ended early. For Grok usage, read `tokens` and
+     cache counts from the appender's row for this job (saved in `$JOB/.ledgered`).
+   - Send ONE delta: a fresh fire (new `$JOB`, short ticket that states what the previous run got wrong, quotes the failing output, and scopes the fix). Keep `--worker grok` for a Grok delta. Do NOT use `codex exec resume` - resumed sessions rebuild config from the user's defaults, silently dropping the sandbox, and `--last` may grab a different session entirely. Fresh run + state on disk is the reliable path.
 
 Cap follow-ups at two rounds. If it's still not right after two deltas, take over and finish it yourself - further debate has diminishing returns.
 

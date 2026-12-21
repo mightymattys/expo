@@ -133,6 +133,17 @@ If their `CLAUDE.md` already mandates a pre-commit review or commit gate, point 
 that simmer makes per-lap checkpoint commits and taste is a second review layer - let
 them decide how the pieces stack before they collide mid-loop.
 
+## Optional Grok setup
+
+If `command -v grok` finds the CLI, require `grok --version` at or above 1.0.116.
+`grok update --check --json` shows the latest release. Have the user run
+`grok update` if needed. Run `grok models` and look for `You are logged in with`.
+Both login states exit 0. If it says `You are not authenticated.`, have the user
+run `grok login` in their own terminal. Claude never handles the login.
+Offer to add `Bash(env GROK_CLAUDE_AGENTS_ENABLED=0 *)` to `permissions.allow`.
+Fire's `--trust` records the repo in `~/.grok/trusted_folders.toml`, and Grok
+has network access on macOS. If Grok is absent, skip this section.
+
 ## 6. Smoke test
 
 ```bash

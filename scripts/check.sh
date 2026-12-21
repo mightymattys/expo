@@ -487,6 +487,15 @@ $tier_price_errors
 EOF
 fi
 
+fire_skill=skills/fire/SKILL.md
+if grep -Eq '^Arguments: .*\[--worker grok\]' "$fire_skill" &&
+  grep -Fq '](references/workers.md#grok)' "$fire_skill" &&
+  grep -Fq '`grok-4.7`' "$fire_skill"; then
+  ok "fire documents the explicit Grok worker, model and contract"
+else
+  err "fire must document --worker grok, link references/workers.md#grok and name grok-4.7"
+fi
+
 # Ledger claude_tokens windows are per-job: every job-dir mint stamps $JOB/started.
 for f in skills/fire/SKILL.md skills/taste/SKILL.md skills/refire/SKILL.md skills/simmer/SKILL.md; do
   grep -qF '$JOB/started' "$f" || err "$f mints a job dir but never stamps \$JOB/started - its claude_tokens window has no anchor"
@@ -763,6 +772,41 @@ else
   done <<EOF
 $alias_errors
 EOF
+fi
+if grok_price_error=$(python3 - "$PRICES" 2>&1 <<'PY'
+import re
+import sys
+from pathlib import Path
+
+try:
+    lines = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+except (OSError, UnicodeError) as error:
+    sys.exit(f"cannot read {sys.argv[1]}: {error.strerror if isinstance(error, OSError) else error}")
+header = "| Model | In $/MTok | Out $/MTok | 50/50 blend $/MTok | Source |"
+if lines.count(header) != 1:
+    sys.exit("expected one receipt price table")
+rows = {}
+for line in lines[lines.index(header) + 2:]:
+    if not line.startswith("|"):
+        break
+    cells = [cell.strip() for cell in line.split("|")[1:-1]]
+    if not cells or cells[0] not in ("grok-4.7", "grok-4.7-build"):
+        continue
+    model = cells[0]
+    if (model in rows or len(cells) != 5 or not cells[4]
+            or not all(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", price) for price in cells[1:4])):
+        sys.exit(f"invalid or duplicate priced row for {model}")
+    rows[model] = cells[4]
+if "grok-4.7" not in rows or "alias of" in rows["grok-4.7"]:
+    sys.exit("grok-4.7 must have a priced model row")
+if not re.search(r"\balias of grok-4\.7 as of \d{4}-\d{2}-\d{2}\b",
+                 rows.get("grok-4.7-build", "")):
+    sys.exit("grok-4.7-build must have a priced alias row resolving to grok-4.7")
+PY
+); then
+  ok "fire's Grok model and its ledger alias are priced"
+else
+  err "Grok receipt pricing: ${grok_price_error:-parser failed}"
 fi
 asof=$(sed -n 's/.*verified \([0-9][0-9-]*\).*/\1/p' "$PRICES" | head -1)
 if [ -n "$asof" ]; then
@@ -1105,7 +1149,7 @@ fixture_nonempty() {
   return 1
 }
 
-# The worker contract is executable policy for later routing phases.
+# The worker contract is executable policy for current and later routing phases.
 workers_doc_check() {
   local detail
   if detail=$(python3 - "$1" <<'PY' 2>&1
@@ -1169,19 +1213,22 @@ def commands(block):
         lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
         lexer.whitespace_split = True
         words = []
-        for word in lexer:
+        tokens = list(lexer)
+        for index, word in enumerate(tokens):
             if all(char in ";&|" for char in word):
-                yield words
+                stamps_exit = (tokens[index:] == [";", "echo", "$?", ">", "$JOB/exit"]
+                               and line.rstrip().endswith('; echo $? > "$JOB/exit"'))
+                yield words, stamps_exit
                 words = []
             else:
                 words.append(word)
-        yield words
+        yield words, False
 
 found = 0
 for start, block in blocks:
     if check not in block:
         continue
-    for words in commands(block):
+    for words, stamps_exit in commands(block):
         prefix = []
         while words and (words[0] in ("env", "command", "if", "then", "do", "!")
                          or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", words[0])):
@@ -1195,6 +1242,8 @@ for start, block in blocks:
                         for pair in zip(args, args[1:]))
                     or "-m" not in args[:-1] or not grok_env.issubset(prefix)):
                 sys.exit(f"fence at line {start} requires grok sandbox, -m and all six isolation variables")
+            if not stamps_exit:
+                sys.exit(f'fence at line {start} must end the grok invocation with echo $? > "$JOB/exit"')
         elif any(arg == "--output-format" or arg.startswith("--output-format=") for arg in args):
             found += 1
             if ("--sandbox" not in args or "--model" not in args[:-1]

@@ -1,7 +1,7 @@
 # Worker contract
 
-Grok and agy are documented for later phases. Fire reaches only Codex until a
-later phase adds the worker column. The native CLI behavior comes from the
+Fire reaches Grok through its explicit `--worker grok` option. agy is documented
+only. The native CLI behavior comes from the
 [plan's P0 results](../../../docs/plans/multi-worker.md#p0-results-so-far-2026-12-21),
 measured on Grok 1.0.116 and agy 1.6.1 on 2026-12-21.
 
@@ -56,8 +56,10 @@ and reset handling. [Account classifier](../../../scripts/accounts.py),
 
 Require `grok --version` at or above 1.0.116 and `grok models` output containing
 `You are logged in with`. Both login states exit 0. `You are not authenticated.`
-means signed out. With the invocation's environment, require that `grok inspect`
-in the repo lists no enabled MCP servers.
+means signed out. Probe once more before reporting it: on 2026-12-21 one probe said
+signed out while Grok refreshed its token, and the next said signed in. With the
+invocation's environment, require that `grok inspect` in the repo lists no enabled
+MCP servers.
 
 ### Invocation
 
@@ -70,7 +72,7 @@ env GROK_CLAUDE_AGENTS_ENABLED=0 GROK_CLAUDE_HOOKS_ENABLED=0 \
   grok --prompt-file "$JOB/ticket.md" --verbatim --no-auto-update --no-memory \
   --no-subagents --trust --sandbox workspace --permission-mode bypassPermissions \
   -m <model> --effort <effort> --output-format streaming-messages-json \
-  > "$JOB/stream.jsonl" 2> "$JOB/job.log"
+  > "$JOB/stream.jsonl" 2> "$JOB/job.log"; echo $? > "$JOB/exit"
 ```
 
 ### Sandbox
@@ -85,8 +87,10 @@ Save the last stream line's `.result` to `$JOB/result.md`.
 
 ### Failure signatures
 
-Non-zero exit, a last line whose `type` differs from `result`, a `subtype` other
-than `success`, `is_error: true`, or an empty result. An unknown model reports
+Missing or non-zero `$JOB/exit`, a missing or unparseable last stream line,
+a last line whose `type` differs from `result`, a `subtype` other than `success`,
+an `is_error` value other than `false`, or a missing or empty result.
+An unknown model reports
 `Error: Couldn't set model '<id>': Invalid params: "unknown model id". ...`
 on stderr.
 

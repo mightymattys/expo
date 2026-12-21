@@ -132,7 +132,6 @@ def reject_json_constant(value):
 
 
 def measured_stream_job(job, worker):
-    metadata = {"worker": worker, "tokens_basis": "input+cache+output"}
     try:
         if worker == "agy":
             # A captured soft deny can still have exit 0 and a SUCCESS result.
@@ -179,8 +178,8 @@ def measured_stream_job(job, worker):
             model = next(iter(models))
             result = terminal.get("result")
             usage = object_field(terminal, "usage")
-            fields = ("input_tokens", "cache_read_input_tokens",
-                      "cache_creation_input_tokens", "output_tokens")
+            extra_fields = {"cache_read_tokens": "cache_read_input_tokens",
+                            "cache_write_tokens": "cache_creation_input_tokens"}
         else:
             result_event = object_field(terminal, "result")
             if (init.get("event") != "init" or terminal.get("event") != "result"
@@ -190,17 +189,15 @@ def measured_stream_job(job, worker):
             model = init.get("model")
             result = result_event.get("response")
             usage = object_field(result_event, "usage")
-            fields = ("input_tokens", "cache_read_tokens", "output_tokens")
+            extra_fields = {"cache_read_tokens": "cache_read_tokens"}
             if "thinking_tokens" in usage:
-                fields += ("thinking_tokens",)
+                extra_fields["thinking_tokens"] = "thinking_tokens"
 
         if not isinstance(model, str) or not model or not isinstance(result, str) or not result:
             return None
+        fields = ("input_tokens", "output_tokens", *extra_fields.values())
         if any(type(usage.get(field)) is not int or usage[field] < 0 for field in fields):
             return None
-        if fields[-1] == "thinking_tokens":
-            metadata["thinking_tokens"] = usage["thinking_tokens"]
-            fields = fields[:-1]
         with open(os.path.join(job, "result.md"), encoding="utf-8", newline="") as source:
             if source.read().rstrip() != result.rstrip():
                 return None
@@ -209,7 +206,9 @@ def measured_stream_job(job, worker):
         return None
 
     workdir = init.get("cwd")
-    return model, sum(usage[field] for field in fields), (
+    metadata = {"worker": worker}
+    metadata.update({key: usage[field] for key, field in extra_fields.items()})
+    return model, usage["input_tokens"] + usage["output_tokens"], (
         workdir if isinstance(workdir, str) else None
     ), metadata
 

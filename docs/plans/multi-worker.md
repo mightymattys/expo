@@ -181,10 +181,8 @@ Each section states:
   - The **last** line must be the worker's terminal event: grok `type == "result"`
     with `subtype == "success"` and `is_error == false`; agy `event == "result"`
     with `status == "SUCCESS"`.
-  - Tokens are `usage.input_tokens + usage.output_tokens`, both non-negative
-    integers. For agy, whether `output_tokens` already includes `thinking_tokens` is
-    open item O4. Until it is settled, the row adds `"tokens_basis"` so nothing
-    silently mixes bases.
+  - The ledger matches the Codex uncached basis (`usage.input_tokens + usage.output_tokens`)
+    and records cache separately, with all recorded counts validated as non-negative integers.
   - Model and workdir come from the first line, the init event: grok
     `system`/`init` `.model` and `.cwd`; agy `init.model` and `init.cwd`. agy reports
     `model` only when it was set, and fire always sets it.
@@ -334,8 +332,8 @@ logins.
     message only), `num_turns`, `total_cost_usd`, `usage` and `modelUsage`.
   - `usage` is populated: `input_tokens` is uncached (15050), and
     `cache_read_input_tokens` (205824) and `cache_creation_input_tokens` are
-    separate buckets. The ledger must sum all three input buckets plus
-    `output_tokens`. Input plus output alone undercounts tenfold.
+    separate buckets. The ledger matches the Codex uncached basis and records
+    cache separately.
   - `modelUsage` names the served model `grok-4.7-build`, while `init` says
     `grok-4.7`. The ledger records the `modelUsage` key.
   - `stream-json` is a different schema: camelCase `usage` (`inputTokens`,
@@ -412,8 +410,8 @@ logins.
     `output_tokens`. `cache_read_tokens` (70126 against 27154 input) is a separate
     bucket outside the total. `thinking_tokens` was smaller than `output_tokens` both
     times (611 of 1416, 137 of 233), which is consistent with thinking being inside
-    output but does not prove it. The ledger sums input, cache read and output, and
-    records thinking as its own field, never added.
+    output but does not prove it. The ledger matches the Codex uncached basis and
+    records cache and thinking separately.
   - **O6, settled for the soft deny.** Without auto-approval, a command the run cannot
     get approved is denied, and the run still exits 0 with `result.status`
     `SUCCESS` and an empty `response`. Stderr says, verbatim: `jetski: no output
