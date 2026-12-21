@@ -6,14 +6,12 @@ description: Runs a goal loop - Codex implements fresh laps while Claude verifie
 # Simmer - reduce until done
 
 A loop is: check state → decide → act → **verify** → repeat, with a stop condition and
-a budget. In this kitchen, Codex implements inside the loop and you are
+a budget. The chosen worker implements inside the loop and you are
 the loop's author and judge. The worker never grades its own homework - you run the
 checks. And because each lap is a fresh context while your own conversation can be
 compacted or restarted mid-loop, neither of you is the loop's memory: the repo is.
 
-If `codex` is missing or `~/.codex/expo.config.toml` doesn't exist, stop and offer
-`/expo:mise` first (Codex silently ignores a missing profile - `test -f`). The repo
-must have at least one commit (the no-progress guard needs `HEAD`).
+The repo must have at least one commit (the no-progress guard needs `HEAD`).
 
 ## 1. Write the loop contract first - and get it confirmed
 
@@ -42,16 +40,20 @@ before lap 1 (simmer creates a branch and makes commits - say so):
   If the repo or user config has commit hooks/gates (pre-commit reviews, staged-tree
   checks), resolve how per-lap checkpoints interact with them BEFORE lap 1 - ask the
   user rather than fighting the gate lap after lap.
-- **Tier** - pick the Codex tier once for the whole loop, by the goal's shape
-  (fire's tier table; `--tier sol|luna|astra` overrides), and name it in the
-  contract confirmation. Every Codex lap fires on the same tier - a loop that
-  silently changed models mid-run would make its lap history incomparable.
+- **Tier and worker** - pick the Codex tier by the goal's shape (fire's tier
+  table, with `--tier sol|luna|astra` as an override). Default to Codex and
+  accept `--worker grok|agy` as part of the contract. Pick the worker and model
+  once by [fire's model rules](../fire/SKILL.md#choosing-the-model-tier), using the
+  goal's shape for every lap. Run [fire's worker preflight and any fallback](../fire/SKILL.md#preflight-all-deterministic-run-before-writing-the-ticket)
+  once before lap 1. For Codex, also stop and offer `/expo:mise` if `codex` is
+  missing. Name the effective worker, model and tier in the contract confirmation.
+  Keep them fixed through retries and resumes so lap history stays comparable.
 
 ## 2. Loop state - in the repo, out of git
 
 Add `.expo/` to `$(git rev-parse --git-path info/exclude)` if it isn't there
 yet, then write the contract (goal, check commands, budget, branch with its base
-commit, `tier:`, `shared_tree: yes` when applicable, and the UTC start
+commit, `tier:`, `worker:`, `shared_tree: yes` when applicable, and the UTC start
 time as a `started:` line - the receipt reads it back for wallclock, same field
 name as serve's state.md) to `.expo/loop-<branch-slug>.md` and create
 `.expo/progress-<branch-slug>.md`. Derive `<branch-slug>` from the branch name with
@@ -60,6 +62,11 @@ name as serve's state.md) to `.expo/loop-<branch-slug>.md` and create
 these files live in that worktree's `.expo/`. The state survives session restarts
 because it lives in the repo worktree; the ignore keeps it out of diffs, checkpoint
 commits, and the no-progress guard.
+
+Record `worker: <codex | grok | agy>` after preflight and any fallback. On resume,
+read the recorded worker. An absent `worker:` line means Codex. If preflight
+switched to Codex, keep `fallback: <from> - <failed check>` in the contract so the
+first lap can stamp `$JOB/fallback` per fire.
 
 Ownership is strict: `.expo/loop-<branch-slug>.md` is yours - the contract plus one
 verdict line per lap under `## Laps`; `.expo/progress-<branch-slug>.md` is the
@@ -97,13 +104,19 @@ For each iteration, until the goal passes or the budget is spent:
    judge's), and stop.
 
    Background using fire's rule - no `&`, `nohup`, or `disown` inside the command.
-   Keep fire's `codex exec` invocation with
+   For Codex laps, keep fire's `codex exec` invocation with
    `env -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN`, `--profile expo`, the flags read
    from fire's tier table for this loop's `tier:` line
    (`-c model=<model slug for the chosen tier, from fire's tier table> -c model_reasoning_effort=<effort>`),
    `--output-last-message "$JOB/result.md"`, stdin from `$JOB/ticket.md`, and
    stdout/stderr in `$JOB/job.log` followed by the exit capture in `$JOB/exit`.
    Stamp the same `$JOB/account` as fire before launch.
+
+   For Grok or agy laps, use the pinned invocation and result extraction from
+   [fire](../fire/SKILL.md#firing) and the [worker contract](../fire/references/workers.md).
+   Write `$JOB/worker` and the tier line with its ` worker=` suffix as fire does,
+   and leave `$JOB/account` absent. If the loop fell back before lap 1, stamp
+   `$JOB/fallback` on that lap using the contract's recorded reason.
 
    When you launch, append `lap N: fired <abs job dir>` under `## Laps` - the
    budget counts launches, not landings, so a crash mid-lap can't un-spend a lap,
@@ -138,7 +151,7 @@ For each iteration, until the goal passes or the budget is spent:
    and surface it. Git history is how a loop survives a bad lap: a regression is a
    revert, not an argument.
 4. **Judge, decide, and say so** - give the user a one-line lap report (lap N of M:
-   what changed, check result) and add a Codex lap to the running tab, pass or fail:
+   what changed, check result) and add the lap to the running tab, pass or fail:
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ledger-append.py" --job "$JOB" --skill simmer
    --lap N --branch "$branch" --session "${CLAUDE_CODE_SESSION_ID:-}"`. Then:
    - Checks pass → done. Report laps used, final check output, the commits made, and

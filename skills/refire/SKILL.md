@@ -21,16 +21,13 @@ actually gone.
   confirmed yourself.
 - No findings available? Say so and stop. Refire without a review is just a fire.
 
-## Choosing the tier
+## Choosing the tier and worker
 
-Refire runs on Codex. Two ways its tier is set:
-
-- **Inside a serve:** read state.md's `tier:` line; refire uses the tier fire
-  recorded there. Taste stays on Codex/sol.
-- **Standalone `/expo:refire --tier <tier>`:** strip the flag from the task text
-  and pin `sol`, `luna`, or `astra` as requested. Absent an override, pin `sol`
-  rather than falling through to the user's config default; Codex 0.154 moved the
-  vendor default to `gpt-6-astra`.
+- **Inside a serve:** read state.md's `tier:` and `worker:` lines and reuse those
+  choices. An absent `worker:` line in older state files means Codex.
+- **Standalone:** `[--tier sol|luna|astra] [--worker grok|agy]`. Strip the options
+  from the task text. Default to Codex and pin `sol` for a standalone Codex run
+  without a tier override.
 
 The findings handoff, the tree anchor, and plating read the working tree via git.
 
@@ -39,11 +36,14 @@ The findings handoff, the tree anchor, and plating read the working tree via git
 Same as fire, and for the same reasons:
 
 1. Git repo with at least one commit (`git rev-parse HEAD`).
-2. Codex profile: `test -f ~/.codex/expo.config.toml` (missing means stop and
-   offer `/expo:mise` - Codex silently ignores a missing profile).
+2. Run the chosen worker's checks and apply the fallback rule from
+   [fire's preflight](../fire/SKILL.md#preflight-all-deterministic-run-before-writing-the-ticket).
+   For a standalone fallback, choose the Codex tier by fire's task-shape rule
+   and honor any explicit `--tier`.
 3. Mint a fresh job dir: `JOB=$(mktemp -d "$SCRATCHPAD/refire-<label>-XXXXXX")`; a
    short descriptive label is welcome. Then stamp its start: `date -u +%Y-%m-%dT%H:%M:%SZ > "$JOB/started"` and its repo from the same repo-root cwd: `git rev-parse --path-format=absolute --git-common-dir > "$JOB/git-common-dir"`
    (`$SCRATCHPAD` is your session scratchpad directory; substitute its absolute path).
+   On a fallback, write `$JOB/fallback` as fire specifies.
 4. Snapshot the tree: save `git diff` and `git status --short` into `$JOB` as the
    baseline. The tree is usually dirty here (it holds the diff that was just tasted);
    that is expected; the baseline is what separates the tasted diff from the refire's
@@ -76,16 +76,15 @@ Write `$JOB/ticket.md` with the fire template's XML blocks, specialized:
 
 ## Firing and plating
 
-Identical to fire, backgrounding rule included: a backgrounded run from the repo root
-using fire's `codex exec --profile expo` invocation with the chosen tier pinned.
-No `&`, `nohup`, or `disown` inside the command.
-Announce it in one line (what, which tier, expected minutes, log path, cancel
-offer), no polling.
+From the repo root, background the chosen worker's invocation from
+[fire](../fire/SKILL.md#firing), including its model pin, stamps, tier line, and
+result extraction. For Grok and agy, use the [worker contract](../fire/references/workers.md)
+and fire's `$JOB/worker` stamp and ` worker=` tier suffix. Follow fire's
+backgrounding rule and announcement for the chosen worker.
 
 Apply [fire's failed-run plating rule](../fire/SKILL.md#plating---when-the-job-exits) before reviewing the fixes.
 
-At plating, in addition to fire's outcome checks (exit code, result file present,
-sandbox banner):
+At plating, after fire's checks for the chosen worker:
 
 1. Open each finding's cited location and confirm the defect is gone. A
    finding-by-finding checklist, not a vibe; security findings use the same cited location and re-verification.

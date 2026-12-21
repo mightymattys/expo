@@ -40,13 +40,26 @@ First run the same session-scratchpad sweep that plating runs (step 6 below), to
 heal jobs whose serve ended before its final sweep.
 
 1. **Git repo with at least one commit** - `git rev-parse HEAD` succeeds. Codex refuses non-repos by default, and diff review needs a baseline. If not: tell the user to `git init` / make an initial commit first.
-2. **Worker ready** - for Codex, `test -f ~/.codex/expo.config.toml`. This check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). If missing: stop and offer `/expo:mise`. For Grok, follow the version, auth text and MCP checks in [the worker contract](references/workers.md#grok). If any check fails, stop and report it, with no fallback to Codex.
+2. **Worker ready** - for Codex, `test -f ~/.codex/expo.config.toml`. This check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). If missing: stop and offer `/expo:mise`. For Grok, follow the version, auth text and MCP checks in [the worker contract](references/workers.md#grok).
    For [agy](references/workers.md#agy), select the model below first. Check
    `agy --version` (1.6.1 or later), `agy login --status` (exit 0), and
    `agy models` (the chosen ID). Use `cmp` against the plugin's guard, verify the
    enabled named hook and its command path in `hooks.json`, and require the
-   installed guard's bypass denial as specified in the contract. If any check
-   fails, stop, report it and offer `/expo:mise`. Keep the explicitly chosen worker.
+   installed guard's bypass denial as specified in the contract.
+
+   If an explicitly chosen Grok or agy worker fails preflight, offer Codex at
+   the tier selected by task shape. An explicit `--tier` wins, and Astra stays
+   override-only. Under an autonomous routing policy in the user's CLAUDE.md,
+   switch and announce the fallback in one line naming the failed check. Otherwise
+   ask whether to fall back to Codex or stop and fix the worker (offer `/expo:mise`),
+   naming the failed check. On a switch, run Codex preflight and use the plain Codex
+   job format with `$JOB/account`, no `$JOB/worker`, and no ` worker=` tier suffix.
+   After minting the job dir, write one line to `$JOB/fallback`:
+   `from=<grok|agy> reason=<the failed check>`.
+
+   Only a worker preflight failure triggers this fallback. Plate and report a
+   started Grok or agy run using its failure signatures. A Codex preflight or
+   limit failure never falls back to Grok or agy.
 3. **Job directory** - mint one per fire: `JOB=$(mktemp -d "$SCRATCHPAD/fire-<label>-XXXXXX")` (`$SCRATCHPAD` = your session scratchpad directory; substitute its absolute path); a short descriptive label is welcome. The `fire-` prefix is not optional: the sweep reads the stage from it, and a job dir without it never reaches the running tab. Then stamp its start: `date -u +%Y-%m-%dT%H:%M:%SZ > "$JOB/started"` and its repo from the same repo-root cwd: `git rev-parse --path-format=absolute --git-common-dir > "$JOB/git-common-dir"` - the ledger's `claude_tokens` window opens here. Never share ticket/result/log paths between jobs - fixed paths let concurrent or sequential runs clobber each other and serve a stale result as a fresh success.
 4. **Snapshot the tree** - if `git status --porcelain` is non-empty, warn the user their uncommitted changes will share the tree with the worker's edits (suggest committing/stashing first), and either way save the baseline: `git diff > "$JOB/pre-fire.patch"; git status --short > "$JOB/pre-fire.status"`. At plating you review the worker's delta against this baseline, not the raw diff.
 

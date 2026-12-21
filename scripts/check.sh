@@ -200,6 +200,73 @@ must_contain skills/serve/SKILL.md  'tier:'     "refire reads state.md's tier: l
 must_contain skills/refire/SKILL.md 'tier:'     "refire must read the tier serve recorded"
 must_contain skills/simmer/SKILL.md 'tier:'     "every Codex lap's invocation reads the branch-scoped loop file's tier: line"
 must_contain skills/fire/SKILL.md 'tier: <sol|luna|astra> shape=<mechanical|standard|complex> override=<yes|no>' "fire's tier record format matches the ledger parser"
+
+# Check the worker handoffs in their contract sections, not incidental mentions.
+worker_routing_doc_check() {
+  local skill=$1 detail
+  if detail=$(python3 - "$skill" <<'PY' 2>&1
+from pathlib import Path
+import re
+import sys
+
+skill = sys.argv[1]
+try:
+    text = Path(f"skills/{skill}/SKILL.md").read_text(encoding="utf-8")
+except (OSError, UnicodeError) as error:
+    sys.exit(f"could not read skill: {error}")
+
+
+def section(title):
+    parts = re.split(rf"^{re.escape('## ' + title)}\n", text, flags=re.M)
+    if len(parts) != 2:
+        sys.exit(f"expected one section headed {title}")
+    return parts[1].split("\n## ", 1)[0]
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(message)
+
+
+if skill == "fire":
+    preflight = " ".join(section("Preflight (all deterministic, run before writing the ticket)").split())
+    require("`$JOB/fallback`" in preflight, "preflight must record $JOB/fallback")
+    require("Under an autonomous routing policy in the user's CLAUDE.md, switch and announce" in preflight
+            and "Otherwise ask whether to fall back to Codex" in preflight,
+            "preflight must ask about fallback unless the user's autonomous routing policy applies")
+    require("A Codex preflight or limit failure never falls back to Grok or agy." in preflight,
+            "preflight must forbid fallback from Codex to Grok or agy")
+    require("no fallback to codex" not in " ".join(text.lower().split()),
+            "fire still contains the retired no fallback to Codex rule")
+else:
+    choice = section("1. Write the loop contract first - and get it confirmed"
+                     if skill == "simmer" else "Choosing the tier and worker")
+    require("--worker grok|agy" in choice, "must document --worker grok|agy in the worker choice")
+    if skill == "serve":
+        state = section("Run state - the ticket on the rail")
+        templates = re.findall(r"^```\n(task: .*?)^```[ \t]*$", state, re.M | re.S)
+        require(len(templates) == 1, "expected one fenced state.md template")
+        require("worker: <codex | grok | agy>" in templates[0].splitlines(),
+                "the state.md template must contain worker: <codex | grok | agy>")
+    elif skill == "refire":
+        require("read state.md's `tier:` and `worker:` lines" in " ".join(choice.split()),
+                "must read worker: from serve's state.md")
+    elif skill == "simmer":
+        contract = " ".join(section("2. Loop state - in the repo, out of git").split())
+        require(re.search(r"write the contract \([^)]*`worker:`[^)]*\) to `\.expo/loop-<branch-slug>\.md`", contract),
+                "the loop file's written contract must include worker:")
+print("verified")
+PY
+  ) && [ "$detail" = verified ]; then
+    ok "$skill documents its worker routing contract"
+  else
+    err "$skill worker routing contract: ${detail:-parser produced no result}"
+  fi
+}
+for skill in serve refire simmer fire; do
+  worker_routing_doc_check "$skill"
+done
+
 must_contain scripts/bench.sh 'observed difference on this measured task set' "both benchmark arms are measured, so the delta is a sample and must never be worded as a bound"
 must_contain docs/benchmark.md 'not a bound, guarantee, or general cross-model' "the methodology has to say what the delta is not"
 must_contain skills/simmer/SKILL.md 'loop-<branch-slug>' "simultaneous branches need branch-scoped loop state"

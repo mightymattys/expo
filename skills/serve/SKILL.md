@@ -29,6 +29,8 @@ runs_used: 2 (fire, taste)
 limits: 0
 stage: taste plated; next: refire
 tier: <sol | luna | astra>
+worker: <codex | grok | agy>
+fallback: <from> - <failed check>
 security: <yes | no>
 baseline: <abs path to stage 1's pre-fire.patch>
 findings: <abs path to taste's findings.md>
@@ -42,25 +44,31 @@ before firing anything. (A `/clear` or session death mints a new scratchpad - se
 is a single-session promise and does not survive that; the working tree and job
 dirs still hold the work.) Read `started:` from `$RUN/started`; never type it from
 memory or estimate it.
-If a stage is classified `limit`, remove that launch from `runs_used` and record it
+If a Codex stage is classified `limit`, remove that launch from `runs_used` and record it
 on `limits:`, for example `limits: 1 (fire: default, resets_at=<epoch>)`. Include
 the reset time when available.
 
-## Choosing the tier
+## Choosing the tier and worker
 
+Arguments: `[--tier sol|luna|astra] [--worker grok|agy] [--security] <task>`.
 If the arguments include `--security`, strip it from the task text, record
 `security: yes` in `state.md`, and pass `--security` to taste; otherwise record
 `security: no`.
 
-Fire picks a GPT-6 tier by task shape (see fire's tier
-table), or honors an explicit `--tier sol|luna|astra`. Record it in `state.md`
-(`tier: sol`) so the refire stage fires on the same tier; taste stays on `sol`
-(reviewer strength beats reviewer cost).
+Strip `--tier` and `--worker` and their values from the task text and pass them to
+fire. Fire picks a Codex tier by task shape or honors an explicit `--tier`.
+Record that Codex choice as `tier:` for refire, even when fire uses Grok or agy.
+Carry any explicit `--tier` through to implementation follow-ups.
+At each implementation launch, write the actual `worker:` from `$JOB/worker`
+(absent means `codex`). If `$JOB/fallback` exists, record its source and failed
+check as `fallback:` and preserve that line through state rewrites. Omit the line
+until a fallback occurs. Any fire delta or refire uses the recorded `tier:` and
+`worker:`.
 
-Whenever implementer and reviewer share a lineage, say so in the final report.
-The default all-Codex line always does: Codex reviews its own diff (fresh
-context - `codex exec` carries no session memory - but same lineage), so
-Claude's validation pass is the only cross-model check in that run.
+Taste stays on Codex/sol. When taste reviews a Grok or agy implementation, report
+it as cross-lineage. When it reviews a Codex implementation, report that taste
+uses fresh context from the same lineage and Claude's validation supplies the
+cross-model check.
 
 ## The pipeline
 
@@ -104,17 +112,18 @@ check; outside-list paths are named, warned, and excluded from the stage delta.
 
 ## Autonomy contract
 
-- Announce ONCE before stage 1: the task, the model and tier, and that this is a full serve
-  (typically 2-3 Codex runs, expect 15-45 minutes at high reasoning effort). Then run
-  the pipeline without asking anything between stages; a one-line tick as each stage
-  completes ("fire plated, checks green - tasting now") keeps a long serve legible.
-  No-asking is the contract, not silence.
-- Progress ticks are on by default: while a Codex run cooks, keep a self-paced wakeup
+- Announce ONCE before stage 1: the task, the worker, model and tier, and that this is
+  a full serve (typically 2-3 worker runs, expect 15-45 minutes at high reasoning
+  effort). Then run the pipeline without asking anything between stages; a one-line
+  tick as each stage completes ("fire plated, checks green - tasting now") keeps a
+  long serve legible. No-asking is the contract, not silence. A worker preflight
+  failure follows fire's fallback rule, announcement or question included.
+- Progress ticks are on by default: while a worker runs, keep a self-paced wakeup
   loop armed per fire's "While it cooks" - one distilled line every few minutes from
-  the running job's log, disarmed the moment the run exits. Each tick reads
-  `$RUN/state.md` (its `job:` line names the log to tail), not conversation memory,
-  so ticks survive compaction. A serve asks for 15-45 unattended minutes; the ticks
-  are what make that tolerable.
+  the running job's log or stream, disarmed the moment the run exits. Each tick reads
+  `$RUN/state.md` (its `job:` line names the job dir to tail), not conversation
+  memory, so ticks survive compaction. A serve asks for 15-45 unattended minutes;
+  the ticks are what make that tolerable.
 - Only interrupt the user for hard blockers: a run classified `limit` (stop and
   report per [fire's failed-run plating rule](../fire/SKILL.md#plating---when-the-job-exits)),
   an auth error, verification still red after stage 1's delta (and any surgical
@@ -122,7 +131,7 @@ check; outside-list paths are named, warned, and excluded from the stage delta.
 - Every safety rule of the underlying skills still applies: background always (fire's
   backgrounding rule included - never nest `&`, `nohup`, or `disown` in the command),
   never poll, per-job dirs, outcome checks before trusting results, baseline-aware diffs.
-- Budget: at most 5 Codex runs excluding attempts classified `limit` (fire, one delta if needed, taste, refire,
+- Budget: at most 5 worker runs excluding Codex attempts classified `limit` (fire, one delta if needed, taste, refire,
   confirmation taste). The count lives in `$RUN/state.md`, not in your context;
   other failed runs and retries count. While `scripts/tab.sh` reports fewer than 10
   confirmation tastes (`confirmation.n` absent or < 10), taste after every refire
@@ -153,7 +162,8 @@ Then write the run's receipt to `.expo/receipts/` per
 [../receipts/references/receipt-template.md](../receipts/references/receipt-template.md).
 If the `limits:` count in `state.md` is above zero, every receipt line that carries the worker total (worker, cost, split, shareable summary) says `(lower bound)`, and the split drops "all measured".
 
-One message: name that receipt's path, what shipped (files, summary), what taste found (confirmed findings and
+One message: name that receipt's path, the worker and pinned model for each
+implementation stage, any fallback and its failed check, what shipped (files, summary), what taste found (confirmed findings and
 how the refire resolved them; refuted count), the verification output you ran
 yourself, and anything OPEN. If all stages came back clean, say so plainly - two
 models in agreement, checks green, plate served.

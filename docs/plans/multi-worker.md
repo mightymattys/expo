@@ -208,6 +208,8 @@ Each section states:
     AGENTS.md requires that, and the retired `--with sonnet` and `--with opus`
     routes show the cost of shipping routes nobody ran (CHANGELOG 0.20.0, issue #8).
 - **Fallback.**
+  - Until P5, Codex is the only fallback target. Only a preflight failure on an
+    explicitly selected Grok or agy worker triggers this fallback.
   - When the routed worker fails preflight or reports a quota limit, fire offers the
     next eligible worker for the same shape, meaning one with passing preflight and
     benchmark evidence. It announces the switch in one line.
