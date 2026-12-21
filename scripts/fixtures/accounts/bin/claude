@@ -1,0 +1,17 @@
+#!/bin/sh
+[ "$#" -eq 2 ] && [ "$1" = auth ] && [ "$2" = status ] || exit 99
+case "${CLAUDE_CONFIG_DIR:-}" in
+  "${STUB_ROOT:?}/"*) [ -d "$CLAUDE_CONFIG_DIR" ] || exit 99 ;;
+  *) exit 99 ;;
+esac
+# The directory whose full path is in STUB_AUTH_MISSING reports not logged in, whatever STUB_AUTH_STATUS says.
+if [ -n "${STUB_AUTH_MISSING:-}" ] && [ "$CLAUDE_CONFIG_DIR" = "$STUB_AUTH_MISSING" ]; then
+  STUB_AUTH_STATUS=missing
+fi
+case "${STUB_AUTH_STATUS:-ok}" in
+  ok) printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","orgName":"Fixture Organization","subscriptionType":"max"}' ;;
+  missing) printf '%s\n' '{"loggedIn":false}' ;;
+  missing-nonzero) printf '%s\n' '{"loggedIn":false}'; exit 1 ;;
+  invalid) printf '%s\n' '{"loggedIn":"true"}' ;;
+  *) exit 99 ;;
+esac

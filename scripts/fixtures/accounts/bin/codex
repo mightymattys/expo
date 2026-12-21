@@ -1,0 +1,15 @@
+#!/bin/sh
+[ "$#" -eq 2 ] && [ "$1" = login ] && [ "$2" = status ] || exit 99
+case "${CODEX_HOME:-}" in
+  "${STUB_ROOT:?}/"*) [ -d "$CODEX_HOME" ] || exit 99 ;;
+  *) exit 99 ;;
+esac
+# The directory whose full path is in STUB_LOGIN_MISSING reports not logged in, whatever STUB_LOGIN_STATUS says.
+if [ -n "${STUB_LOGIN_MISSING:-}" ] && [ "$CODEX_HOME" = "$STUB_LOGIN_MISSING" ]; then
+  STUB_LOGIN_STATUS=missing
+fi
+case "${STUB_LOGIN_STATUS:-ok}" in
+  ok) printf '%s\n' 'Logged in using ChatGPT' ;;
+  missing) printf '%s\n' 'Not logged in'; exit 1 ;;
+  *) exit 99 ;;
+esac

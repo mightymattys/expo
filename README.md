@@ -298,6 +298,7 @@ docs/diffscan.md      what the change scan counts, and the lists it counts with
 bench/                the fixture, task specs and measured arms behind the numbers
 scripts/check.sh      the executable invariant list - CI runs it on every push; `--quiet` prints only FAIL/warn and the summary
 scripts/diffscan.py   counted change facts from a diff, for routing a large review
+scripts/accounts.py   picks the subscription login for a delegated run and classifies why a run failed
 scripts/ledger-append.py  measured Codex job ledger lines, singly or by idempotent run/scratchpad sweep
 scripts/orch-tokens.py  orchestration tokens for one window, from the session transcript
 scripts/tab.sh        the running tab across every repo, from ~/.expo/ledger.jsonl - with taste hit rate and the measured skip floor; `--findings` tallies defect classes

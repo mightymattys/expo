@@ -2204,6 +2204,28 @@ fi
 rm -rf "$FIXHOME" "$TAB_LEDGER" "$LEDGER_FIX" "$BENCH_LEDGER" "$BENCH_MUTATED" "$BENCH_MIXED" "$BENCH_INVALID" "$BENCH_RELATIVE_DIR"
 section_ok "measurement scripts"
 
+# 3d. Account selection and worker results -----------------------------------
+accounts_fixture() {
+  local group="$1" description="$2" accounts_out accounts_rc
+  accounts_out=$(
+    exec 2>&1
+    accounts_temp=$(mktemp -d) || exit 1
+    trap 'rm -rf "$accounts_temp"' EXIT
+    python3 scripts/fixtures/accounts/check.py "$group" "$accounts_temp"
+  )
+  accounts_rc=$?
+  if [ "$accounts_rc" -eq 0 ] && [ "$accounts_out" = "verified $group" ]; then
+    ok "$description"
+  else
+    err "$description"
+    [ -z "$accounts_out" ] || printf '%s\n' "$accounts_out"
+  fi
+}
+accounts_fixture classify "accounts.py classifies Codex and Claude jobs and records cooldowns"
+accounts_fixture pick "accounts.py picks and lists logins with hermetic stubs"
+accounts_fixture patterns "accounts.py matches every Codex limit-string variant"
+section_ok "account fixtures"
+
 # 4. Link sweep ---------------------------------------------------------------
 # Every receipt cites a URL; dead links rot the receipts. Hard 404/410 fails.
 if [ "${SKIP_LINKS:-}" != 1 ]; then
