@@ -251,6 +251,37 @@ def tier_record(job):
     }, None
 
 
+def account_stamp(job):
+    stamp = os.path.join(job, "account")
+    if not os.path.lexists(stamp):
+        return None, None
+    try:
+        with open(stamp, encoding="utf-8") as source:
+            line = source.read().removesuffix("\n")
+    except (OSError, UnicodeError) as error:
+        return None, str(error)
+    if "\t" in line or "\n" in line:
+        return None, "expected one line without tabs"
+    label = line.strip()
+    if not label:
+        return None, "empty label"
+    return label, None
+
+
+def classify_stamp(job):
+    stamp = os.path.join(job, "classify")
+    if not os.path.lexists(stamp):
+        return None, None
+    try:
+        with open(stamp, "rb") as source:
+            tokens = source.readline().decode("utf-8").split(maxsplit=1)
+    except (OSError, UnicodeError) as error:
+        return None, str(error)
+    if not tokens or tokens[0] not in ("ok", "limit", "auth", "denied", "fail"):
+        return None, "first line has no recognized verdict"
+    return tokens[0], None
+
+
 def repo_stamp(job):
     # Worktrees can be removed before the sweep, so preserve their shared repo path.
     stamp = os.path.join(job, "git-common-dir")
@@ -297,17 +328,29 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
     if not os.path.isdir(job):
         print(f"ledger-append: job directory not found: {job}", file=sys.stderr)
         return PER_DIR_ERROR
+    verdict, classify_error = classify_stamp(job)
+    if classify_error:
+        print(f"ledger-append: classify stamp ignored: {classify_error}", file=sys.stderr)
+    account, account_error = account_stamp(job)
+    if account_error:
+        print(f"ledger-append: account stamp ignored: {account_error}", file=sys.stderr)
+    limited = verdict == "limit"
+
+    measured = None
+    measurement_status = SKIPPED
     if not os.path.isfile(log):
         print(f"ledger-append: job log not found: {log}", file=sys.stderr)
-        return PER_DIR_ERROR
-
-    try:
-        measured = measured_job(job)
-    except Exception as error:
-        print(f"ledger-append: cannot read job log: {error}", file=sys.stderr)
-        return PER_DIR_ERROR
+        measurement_status = PER_DIR_ERROR
+    else:
+        try:
+            measured = measured_job(job)
+        except Exception as error:
+            print(f"ledger-append: cannot read job log: {error}", file=sys.stderr)
+            measurement_status = PER_DIR_ERROR
     if measured is None:
-        return SKIPPED
+        if limited:
+            print("ledger-append: limited attempt not ledgered: no token summary", file=sys.stderr)
+        return measurement_status
     model, tokens, workdir = measured
     repo = repo_value
     if not repo:
@@ -345,6 +388,10 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
             line["lap"] = lap
         if branch is not None:
             line["branch"] = branch
+    if account is not None:
+        line["account"] = account
+    if limited:
+        line["limited_attempts"] = 1
 
     try:
         parent = os.path.dirname(os.path.abspath(ledger))

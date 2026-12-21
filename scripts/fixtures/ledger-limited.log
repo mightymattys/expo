@@ -1,0 +1,9 @@
+OpenAI Codex v0.146.0-alpha.9.2
+--------
+workdir: /fixture
+model: gpt-6.2-sol
+provider: openai
+--------
+tokens used
+78,751
+Partial implementation.

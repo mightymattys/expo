@@ -55,6 +55,7 @@ jq -R 'fromjson? // empty' "$ledger" | jq -s --argjson total "${total:-0}" '
     ))) as $measured_tastes
   | ($measured_tastes | map(select(.pass != "confirm"))) as $first_tastes
   | ($measured_tastes | map(select(.pass == "confirm"))) as $confirm_tastes
+  | ((map(.limited_attempts // 0) | add) // 0) as $limited_attempts
   | {n: ($paired | length),
      worker: (($paired | map(.tokens) | add) // 0),
      orchestration: (($paired | map(.claude_tokens) | add) // 0)} as $p
@@ -81,4 +82,5 @@ jq -R 'fromjson? // empty' "$ledger" | jq -s --argjson total "${total:-0}" '
          n: ($confirm_tastes | length),
          fix_first: ($confirm_tastes | map(select(.verdict == "fix-first" and .confirmed >= 1)) | length)
        }}
-     else {} end)'
+     else {} end)
+  + (if $limited_attempts > 0 then {limited_attempts: $limited_attempts} else {} end)'

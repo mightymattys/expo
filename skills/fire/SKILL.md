@@ -96,12 +96,14 @@ happens to carry. The pin is what makes the announced tier true.
 
 Run from the repo root (workspace-write scopes writes to the working directory), in the background - never in the foreground, where the Bash timeout ceiling kills long runs. Tool-level backgrounding is the only backgrounding: the command itself must NOT contain `&`, `nohup`, or `disown`, or Claude Code will track a wrapper that exits immediately, fire a false completion notification, and leave the real worker orphaned.
 
+Before launch, stamp the single Codex login: `printf '%s\n' default > "$JOB/account"`.
+
 ```
 Bash (run_in_background: true), cwd = repo root:
 env -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN codex exec --profile expo \
   -c model=<model slug for the chosen tier, from fire's tier table> -c model_reasoning_effort=<effort> \
   --output-last-message "$JOB/result.md" \
-  - < "$JOB/ticket.md" > "$JOB/job.log" 2>&1
+  - < "$JOB/ticket.md" > "$JOB/job.log" 2>&1; echo $? > "$JOB/exit"
 ```
 
 Notes on the invocation:
@@ -121,7 +123,10 @@ A long run need not be a silent one. If the user opted into progress ticks (or s
 
 ## Plating - when the job exits
 
-1. **Check the outcome before trusting the plate.** If the job exited non-zero, or `$JOB/result.md` is missing or empty, the run failed - read the tail of `$JOB/job.log`, show the user the error verbatim, and offer one rerun or taking over yourself. Two errors worth naming for the user: "You've hit your usage limit" means wait for the plan's 5-hour window to reset (or escalate plans), or take the work over yourself; a persistent `401` means their `codex login` needs redoing. Never present a missing result as a clean outcome. (MCP transport errors near the top of the log are usually harmless noise from the user's Codex-side MCP servers - the real signal is the last lines.)
+1. **Check the outcome before trusting the plate.** If `$JOB/exit` is missing or non-zero, or `$JOB/result.md` is missing or empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" classify --job "$JOB" > "$JOB/classify"` and act on its first line. Read the login label from `$JOB/account` (absent means `default`). Never present a missing result as a clean outcome. (MCP transport errors near the top of the log are usually harmless noise from the user's Codex-side MCP servers - the real signal is the last lines.)
+   - `limit`: Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" pick --worker codex --repo "$(git rev-parse --show-toplevel)" --after default`, passing one `--after` per label already tried in this stage. On exit 3, name the limited login, report pick's reasons and the reset time if classify printed `resets_at=`, and offer two options: wait for the reset or have the chef cook it. If pick returns a login, say a second login is not yet supported and report as for exit 3. If pick errors, report that diagnostic with the limit. Never re-fire on the same login. Use the current skill's plating ledger command for the limited job and surface any ledger warnings.
+   - `auth`: Quote the matching line from the last 20 lines of `$JOB/job.log` verbatim (an HTTP 401 status, `401 Unauthorized`, or `Not logged in`). Name the login and ask the user to run `codex login` in their own terminal. Keep the same login.
+   - `fail` (or any other verdict on a failed run): Show the log tail verbatim and offer one rerun or taking over yourself.
 2. Glance at the log's opening banner: its `sandbox:` line is ground truth for what actually ran. If it isn't `workspace-write`, say so.
 3. Read `$JOB/result.md`, then compare the post-baseline changed file set (`git status`/`git diff` minus `$JOB/pre-fire.*`) to the ticket's `<files>` Touch list. Outside-list paths are unresolved until classified: paths confirmed as another session's concurrent edits must be named with the warning `concurrent edit detected - these changes are NOT part of this run's review` and excluded from the worker-attributed delta, while paths that are the worker's own out-of-scope changes must be reverted or explicitly flagged to the user before the run can be accepted. This is a path-level check: it cannot catch a concurrent session editing a file that *is* on the Touch list - those edits merge into the same file's diff and only the line-by-line read in step 4 will separate them, so treat a Touch-listed file that changed more than the ticket asked as suspect too. Then review Codex's actual delta against `$JOB/pre-fire.patch` - don't attribute the user's own WIP to Codex.
 4. Before reading the diff line by line, save the delta isolated against `$JOB/pre-fire.patch` as `$JOB/post-fire.patch`, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/diffscan.py" "$JOB/post-fire.patch"` and read its output first. Then review the diff carefully, line by line. Codex is a competent implementer that makes wrong assumptions without checking - that is exactly the failure mode you're here to catch.

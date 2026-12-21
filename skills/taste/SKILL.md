@@ -37,12 +37,14 @@ git diff --shortstat && git diff --shortstat --cached
 
 Mint a job dir (`JOB=$(mktemp -d "$SCRATCHPAD/taste-<label>-XXXXXX")`, where `$SCRATCHPAD` is your session scratchpad directory - substitute its absolute path); a short descriptive label is welcome. Stamp its start (`date -u +%Y-%m-%dT%H:%M:%SZ > "$JOB/started"` - the ledger's `claude_tokens` window) and its repo from the same repo-root cwd (`git rev-parse --path-format=absolute --git-common-dir > "$JOB/git-common-dir"`). Before running the reviewer, materialise the exact reviewed diff as `$JOB/scope.patch`: the post-fire delta against the baseline when one exists; otherwise the working tree, including untracked files via the temporary-index pattern used by the tree anchor below. Build the review prompt from [references/review-prompt.md](references/review-prompt.md), point its Scope at the absolute `$JOB/scope.patch`, and add any focus the user gave, then:
 
+Before launch, stamp the single Codex login: `printf '%s\n' default > "$JOB/account"`.
+
 ```
 Bash (run_in_background: true), cwd = repo root:
 env -u CODEX_API_KEY -u CODEX_ACCESS_TOKEN codex exec --profile expo --sandbox read-only \
   -c model=gpt-6.2-sol -c model_reasoning_effort=high \
   --output-last-message "$JOB/result.md" \
-  - < "$JOB/review-prompt.md" > "$JOB/job.log" 2>&1
+  - < "$JOB/review-prompt.md" > "$JOB/job.log" 2>&1; echo $? > "$JOB/exit"
 ```
 
 The `-c model` pin is what makes "taste stays on sol" true - reviewer strength beats
@@ -61,7 +63,7 @@ It is a focused pass, not a generic adversarial addendum.
 
 ## 3. Validate before presenting - this step is the point
 
-First check the run itself: if the job exited non-zero, or `$JOB/result.md` is missing, empty, or has no `VERDICT:` line, the review failed - show the user the tail of the log verbatim and offer a rerun or reviewing it yourself. **Never present a missing or malformed review as "no findings - ship".** (Silent review failures are a documented Codex failure mode.)
+If `$JOB/exit` is missing or non-zero, or `$JOB/result.md` is missing, empty, or has no `VERDICT:` line, the review failed. Apply [fire's failed-run plating rule](../fire/SKILL.md#plating---when-the-job-exits), including its classification and limit reporting, and end validation here for every verdict. Start any later review from scratch, with a fresh job. **Never present a missing or malformed review as "no findings - ship".**
 
 Then, for EACH finding:
 

@@ -82,6 +82,8 @@ No `&`, `nohup`, or `disown` inside the command.
 Announce it in one line (what, which tier, expected minutes, log path, cancel
 offer), no polling.
 
+Apply [fire's failed-run plating rule](../fire/SKILL.md#plating---when-the-job-exits) before reviewing the fixes.
+
 At plating, in addition to fire's outcome checks (exit code, result file present,
 sandbox banner):
 

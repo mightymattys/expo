@@ -26,6 +26,7 @@ task: <one line>
 started: <contents of $RUN/started>
 budget: 5
 runs_used: 2 (fire, taste)
+limits: 0
 stage: taste plated; next: refire
 tier: <sol | luna | astra>
 security: <yes | no>
@@ -41,6 +42,9 @@ before firing anything. (A `/clear` or session death mints a new scratchpad - se
 is a single-session promise and does not survive that; the working tree and job
 dirs still hold the work.) Read `started:` from `$RUN/started`; never type it from
 memory or estimate it.
+If a stage is classified `limit`, remove that launch from `runs_used` and record it
+on `limits:`, for example `limits: 1 (fire: default, resets_at=<epoch>)`. Include
+the reset time when available.
 
 ## Choosing the tier
 
@@ -111,15 +115,16 @@ check; outside-list paths are named, warned, and excluded from the stage delta.
   `$RUN/state.md` (its `job:` line names the log to tail), not conversation memory,
   so ticks survive compaction. A serve asks for 15-45 unattended minutes; the ticks
   are what make that tolerable.
-- Only interrupt the user for hard blockers: a failed run with an error they must act
-  on (auth, quota), verification still red after stage 1's delta (and any surgical
+- Only interrupt the user for hard blockers: a run classified `limit` (stop and
+  report per [fire's failed-run plating rule](../fire/SKILL.md#plating---when-the-job-exits)),
+  an auth error, verification still red after stage 1's delta (and any surgical
   fix of your own), a finding that survived its refire, or preflight failures.
 - Every safety rule of the underlying skills still applies: background always (fire's
   backgrounding rule included - never nest `&`, `nohup`, or `disown` in the command),
   never poll, per-job dirs, outcome checks before trusting results, baseline-aware diffs.
-- Budget: at most 5 Codex runs total (fire, one delta if needed, taste, refire,
+- Budget: at most 5 Codex runs excluding attempts classified `limit` (fire, one delta if needed, taste, refire,
   confirmation taste). The count lives in `$RUN/state.md`, not in your context;
-  failed runs and retries count. While `scripts/tab.sh` reports fewer than 10
+  other failed runs and retries count. While `scripts/tab.sh` reports fewer than 10
   confirmation tastes (`confirmation.n` absent or < 10), taste after every refire
   that leaves a slot, scoped to the refire's delta against its own pre-fire baseline
   and marked `pass=confirm`. Of the first 10, count fix-first with confirmed >= 1:
@@ -141,10 +146,12 @@ Before writing the receipt, sweep the run into the running tab:
 This write heals only while the job dirs survive; the next preflight sweep can recover
 jobs missed by a serve that ended early.
 Name every `ledger-append:` warning line (`tier not recorded`, `findings not recorded`,
-`repo stamp missing`, etc.) in the final report; do not let a piped tail hide it.
+`repo stamp missing`, `limited attempt not ledgered: no token summary`, etc.) in the
+final report; do not let a piped tail hide it.
 
 Then write the run's receipt to `.expo/receipts/` per
 [../receipts/references/receipt-template.md](../receipts/references/receipt-template.md).
+If the `limits:` count in `state.md` is above zero, every receipt line that carries the worker total (worker, cost, split, shareable summary) says `(lower bound)`, and the split drops "all measured".
 
 One message: name that receipt's path, what shipped (files, summary), what taste found (confirmed findings and
 how the refire resolved them; refuted count), the verification output you ran

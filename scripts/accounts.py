@@ -238,7 +238,13 @@ def classify_codex(job, exit_code):
     last = next((line for line in reversed(tail) if line.strip()), "")
     if any(pattern.search(last) for pattern in CODEX_LIMITS):
         return "limit"
-    if any("401" in line or "Not logged in" in line for line in tail):
+    unauthorized = re.compile(
+        r"\b(?:(?:HTTP(?:/[\d.]+)?|status(?: code)?)[\s:=]+401|401[ \t]+Unauthorized)\b",
+        re.IGNORECASE,
+    )
+    # A 401 counts only on the terminal line, like the limit: test output that quotes
+    # "status 401" earlier in the tail must not send the user to codex login.
+    if unauthorized.search(last) or any("Not logged in" in line for line in tail):
         return "auth"
     return "fail"
 

@@ -108,6 +108,13 @@ def classify_cases(base):
         "codex-missing-log": ("fail", "0", None),
         "codex-not-logged-in": ("auth", "1", "Error: Not logged in\n"),
         "codex-401": ("auth", "1", "HTTP 401\n"),
+        "codex-401-unauthorized": ("auth", "1", "401 Unauthorized\n"),
+        "codex-401-test-failure": ("fail", "1", "FAIL tests/example.py:401: AssertionError\n"),
+        "codex-401-line-number": ("fail", "1", "line 401\n"),
+        "codex-quoted-401-then-error": (
+            "fail", "1", "FAILED tests/test_api.py: expected status 401 for anonymous request\n"
+            + "ERROR: stream disconnected before completion\n",
+        ),
         "codex-limit-before-auth": ("limit", "1", "HTTP 401\n" + line),
     }
     for name, (verdict, exit_code, log) in codex.items():

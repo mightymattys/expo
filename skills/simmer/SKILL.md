@@ -73,8 +73,8 @@ of the current branch HEAD with `git merge-base --is-ancestor <base> HEAD`; fail
 is stale - surface it. Then start where the loop definition starts - check state: run
 the check commands, and if the goal already passes, that's a done report, not a lap.
 Otherwise count the budget from the `## Laps` lines - and prove the fate of any
-`fired` line with no verdict via its recorded job dir before counting it. A result
-file present means the run landed unjudged (judge it now and rewrite the line). A
+`fired` line with no verdict via its recorded job dir before counting it. An exit
+stamp or a result file means the run landed unjudged (judge it now and rewrite the line). A
 log still growing means the worker is still cooking. Liveness is never
 inferred from log growth alone: `no-result + quiet log = INDETERMINATE` -
 surface it to the user and never auto-relaunch into the same tree. Lines before the
@@ -102,17 +102,18 @@ For each iteration, until the goal passes or the budget is spent:
    from fire's tier table for this loop's `tier:` line
    (`-c model=<model slug for the chosen tier, from fire's tier table> -c model_reasoning_effort=<effort>`),
    `--output-last-message "$JOB/result.md"`, stdin from `$JOB/ticket.md`, and
-   stdout/stderr in `$JOB/job.log`.
+   stdout/stderr in `$JOB/job.log` followed by the exit capture in `$JOB/exit`.
+   Stamp the same `$JOB/account` as fire before launch.
 
    When you launch, append `lap N: fired <abs job dir>` under `## Laps` - the
    budget counts launches, not landings, so a crash mid-lap can't un-spend a lap,
    and the job dir is how a later resume proves this run's fate. Do not poll while
    it runs; progress ticks, if the user has them on, follow fire's "While it cooks"
    - armed per lap, disarmed at lap exit.
-2. **Verify yourself** - when it exits, first check the job outcome (non-zero exit or
-   missing result file = failed lap: rewrite its line to `lap N: fail - run error:
-   <cause>`, read the log tail, surface the error, and decide with the user whether
-   to retry - a retry is a new launch under the next lap number - or stop). Compare
+2. **Verify yourself** - when it exits, apply [fire's failed-run plating rule](../fire/SKILL.md#plating---when-the-job-exits).
+   On failure, record `lap N: fail - run error: <cause>`; for a limit, record the
+   login and any reset time, ledger the lap using step 4, and stop. A permitted
+   retry is a new launch under the next lap number. For a landed result, compare
    the lap's changed file set against its lap-start snapshot and authorized paths,
    applying [fire's Plating step 3 concurrent-edit rule](../fire/SKILL.md#plating---when-the-job-exits).
    Name foreign paths with `concurrent edit detected - these changes are NOT part
@@ -157,6 +158,7 @@ For each iteration, until the goal passes or the budget is spent:
 
    Whatever the terminal outcome, write the run's receipt per
    [../receipts/references/receipt-template.md](../receipts/references/receipt-template.md).
+   If any lap was recorded as limited, every receipt line that carries the worker total (worker, cost, split, shareable summary) says `(lower bound)`, and the split drops "all measured".
 
 ## 4. Rails (non-negotiable)
 

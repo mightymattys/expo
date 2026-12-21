@@ -1,0 +1,8 @@
+{
+  "jobs": 3,
+  "worker_tokens": 310,
+  "orchestration_tokens": 100,
+  "work_split": "2x worker:orchestrator",
+  "split_excludes_jobs": 1,
+  "limited_attempts": 2
+}

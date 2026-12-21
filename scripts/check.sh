@@ -346,17 +346,34 @@ fi
 # starts `env -u CODEX_API_KEY`; prose that merely names `codex exec` does not.
 # mise's smoke test is the one deliberate exception and is asserted separately below:
 # leaving it unpinned is what makes it report the user's own resolved model.
-unpinned=$(grep -rn -E -- 'env -u CODEX_API_KEY.*\\$' skills/ | grep -v '^skills/mise/' | while IFS=: read -r f n _; do
-  sed -n "${n},$((n + 3))p" "$f" | grep -q -- '-c model=' || printf '%s:%s\n' "$f" "$n"
-done)
-if [ -z "$unpinned" ]; then
-  ok "every documented codex exec invocation pins its model"
+invocations=$(grep -rn -E -- '^[[:blank:]]*env -u CODEX_API_KEY[[:blank:]]+((.*[[:blank:]/])?codex[[:blank:]]+exec([[:blank:]]|$)|.*\\$)' skills/)
+scan_rc=$?
+invocation_mark=$fail
+invocation_count=0
+exit_capture='> "$JOB/job.log" 2>&1; echo $? > "$JOB/exit"'
+if [ "$scan_rc" -gt 1 ]; then
+  err "documented codex exec invocation scan failed (rc $scan_rc)"
 else
-  while IFS= read -r match; do
-    err "$match: codex exec with no -c model= pin - an unpinned run inherits the vendor default"
-  done <<EOF
-$unpinned
-EOF
+  while IFS=: read -r f n _; do
+    case "$f" in ''|skills/mise/*) continue ;; esac
+    invocation_count=$((invocation_count + 1))
+    if ! invocation=$(awk -v start="$n" 'NR >= start { print; if ($0 !~ /\\$/) exit }' "$f") ||
+      [ -z "$invocation" ]; then
+      err "$f:$n: could not read codex exec invocation"
+      continue
+    fi
+    if [[ "$invocation" != *'-c model='* ]]; then
+      err "$f:$n: codex exec with no -c model= pin - an unpinned run inherits the vendor default"
+    fi
+    if [[ "$invocation" != *"$exit_capture" ]]; then
+      err "$f:$n: codex exec must end with $exit_capture"
+    fi
+  done <<< "$invocations"
+  if [ "$invocation_count" -eq 0 ]; then
+    err "documented codex exec invocation scan found zero delegated commands"
+  elif [ "$fail" -eq "$invocation_mark" ]; then
+    ok "every documented codex exec invocation pins its model and records its exit code"
+  fi
 fi
 
 # The shipped profile keeps delegated requests in the short-context band by pinning the
@@ -1088,6 +1105,78 @@ fixture_nonempty() {
   return 1
 }
 
+stage_limit_job() { # job-dir fixture-name scenario
+  local job=$1 base="scripts/fixtures/$2" fixtures=scripts/fixtures
+  mkdir "$job" && fixture_nonempty "$base.log" && cp "$base.log" "$job/job.log" || return 1
+  if [ "$3" != limit-no-result ]; then
+    fixture_nonempty "$base.result" && cp "$base.result" "$job/result.md" &&
+      fixture_nonempty "$base.expected" || return 1
+  fi
+  case "$3" in
+    measured-limit|limit-no-result)
+      if [ "$3" = measured-limit ]; then
+        fixture_nonempty "$base.account" && cp "$base.account" "$job/account" || return 1
+      fi
+      fixture_nonempty "$base.classify" && cp "$base.classify" "$job/classify"
+      ;;
+    bad-account)
+      fixture_nonempty "$fixtures/ledger-bad-account.account" &&
+        cp "$fixtures/ledger-bad-account.account" "$job/account" &&
+        printf 'fail\n' > "$job/classify"
+      ;;
+    bad-classify)
+      fixture_nonempty "$fixtures/ledger-bad-classify.classify" &&
+        cp "$fixtures/ledger-bad-classify.classify" "$job/classify"
+      ;;
+    unreadable-classify) mkdir "$job/classify" ;;
+  esac
+}
+
+for scenario in measured-limit limit-no-result bad-account bad-classify unreadable-classify; do
+  job="$LEDGER_FIX/$scenario"
+  fixture=ledger-complete
+  warning=
+  case "$scenario" in
+    measured-limit) fixture=ledger-limited ;;
+    limit-no-result)
+      fixture=ledger-limited
+      warning='ledger-append: limited attempt not ledgered: no token summary'
+      ;;
+    bad-account) warning='ledger-append: account stamp ignored: expected one line without tabs' ;;
+    bad-classify) warning='ledger-append: classify stamp ignored: first line has no recognized verdict' ;;
+    unreadable-classify) warning='ledger-append: classify stamp ignored: ' ;;
+  esac
+  if ! stage_limit_job "$job" "$fixture" "$scenario"; then
+    err "ledger-append.py $scenario fixture could not be staged"
+    continue
+  fi
+  python3 scripts/ledger-append.py --job "$job" --skill fire --repo fixture \
+    --ledger "$job/ledger.jsonl" >"$job/stdout" 2>"$job/stderr"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    err "ledger-append.py $scenario fixture failed to run (rc $rc)"
+  elif [ "$scenario" = limit-no-result ]; then
+    if [ ! -e "$job/ledger.jsonl" ] && [ ! -e "$job/.ledgered" ] &&
+      [ ! -s "$job/stdout" ] && [ "$(cat "$job/stderr")" = "$warning" ]; then
+      ok "ledger-append.py warns and writes no row for a limited job without result.md"
+    else
+      err "ledger-append.py $scenario must warn and write no row"
+    fi
+  elif cmp -s "$job/stdout" "$job/ledger.jsonl" &&
+    sed -E 's/"ts":"[^"]+"/"ts":"<ts>"/' "$job/ledger.jsonl" |
+      diff -q "scripts/fixtures/$fixture.expected" - >/dev/null &&
+    stamp_warnings=$(sed -nE '/^ledger-append: (account stamp ignored:|classify stamp ignored:|limited attempt not ledgered:)/p' "$job/stderr") &&
+    { if [ "$scenario" = unreadable-classify ]; then
+        [[ "$stamp_warnings" == "$warning"?* && "$stamp_warnings" != *$'\n'* ]]
+      else
+        [ "$stamp_warnings" = "$warning" ]
+      fi; }; then
+    ok "ledger-append.py $scenario matches its golden and warning contract"
+  else
+    err "ledger-append.py $scenario differs from its golden or warning contract"
+  fi
+done
+
 # Run real CLI jobs, including an isolated plugin copy with an unreadable pin.
 for scenario in pin stamp unreadable; do
   if warning_check=$(python3 scripts/fixtures/ledger-warnings.py "$scenario" 2>&1) &&
@@ -1692,6 +1781,15 @@ if [ "$rc" -eq 0 ] &&
   ok "tab.sh leaves pre-outcome ledgers byte-for-byte unchanged"
 else
   err "tab.sh added taste data to a pre-outcome ledger (rc $rc): $tab"
+fi
+
+if fixture_nonempty scripts/fixtures/tab-limits.jsonl &&
+  fixture_nonempty scripts/fixtures/tab-limits.golden &&
+  bash scripts/tab.sh scripts/fixtures/tab-limits.jsonl > "$LEDGER_FIX/tab-limits.out" &&
+  diff -q scripts/fixtures/tab-limits.golden "$LEDGER_FIX/tab-limits.out" >/dev/null; then
+  ok "tab.sh totals limited attempts across old and new ledger rows"
+else
+  err "tab.sh mixed limit ledger differs from its golden or could not be checked"
 fi
 
 confirmation_ready=1
