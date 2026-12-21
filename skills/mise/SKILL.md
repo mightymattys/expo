@@ -144,6 +144,28 @@ Offer to add `Bash(env GROK_CLAUDE_AGENTS_ENABLED=0 *)` to `permissions.allow`.
 Fire's `--trust` records the repo in `~/.grok/trusted_folders.toml`, and Grok
 has network access on macOS. If Grok is absent, skip this section.
 
+## Optional agy setup
+
+If `command -v agy` finds the CLI, require `agy --version` at or above 1.6.1
+(Homebrew cask users can run `brew upgrade --cask antigravity-cli`). Check that
+`agy login --status` exits 0. Otherwise have the user run `agy login` in their own
+terminal. If they see `Error: Account verification is required for your personal Antigravity plan.`,
+they complete verification in the browser. Skip this section if agy is absent.
+
+Get explicit consent before changing the user's global agy config. With consent,
+copy `${CLAUDE_PLUGIN_ROOT}/scripts/agy-guard.sh` to
+`~/.gemini/config/expo-agy-guard.sh` and ensure it is executable. Merge this
+named entry into `~/.gemini/config/hooks.json`, preserving every other entry.
+Use the expanded absolute path for `command`, start from an empty object if
+the file is absent, and stop if the existing file cannot be parsed as an object.
+
+```json
+{"expo-sandbox-guard":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"<absolute path to ~/.gemini/config/expo-agy-guard.sh>"}]}]}}
+```
+
+Re-run `/expo:mise` after plugin updates to refresh the installed copy. Offer
+`Bash(jq -Rsc *)` and `Bash(env EXPO_WORKER=1 agy *)` for `permissions.allow`.
+
 ## 6. Smoke test
 
 ```bash

@@ -299,6 +299,7 @@ bench/                the fixture, task specs and measured arms behind the numbe
 scripts/check.sh      the executable invariant list - CI runs it on every push; `--quiet` prints only FAIL/warn and the summary
 scripts/diffscan.py   counted change facts from a diff, for routing a large review
 scripts/accounts.py   picks the subscription login for a delegated run and classifies why a run failed
+scripts/agy-guard.sh  agy PreToolUse guard - keeps expo worker commands inside the sandbox
 scripts/ledger-append.py  measured Codex job ledger lines, singly or by idempotent run/scratchpad sweep
 scripts/orch-tokens.py  orchestration tokens for one window, from the session transcript
 scripts/tab.sh        the running tab across every repo, from ~/.expo/ledger.jsonl - with taste hit rate and the measured skip floor; `--findings` tallies defect classes

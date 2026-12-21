@@ -285,7 +285,8 @@ logins.
 - **O3.** agy stdin: does `--input-format stream-json` work with `-p`, without it,
   or not at all for one-shot runs? If not, fall back to `agy -p "$(cat ticket)"` and
   update the allowlist entry.
-- **O4.** agy `usage`: is `thinking_tokens` included in `output_tokens`?
+- **O4, settled.** agy `output_tokens` includes `thinking_tokens`. See the
+  [Google pricing notes](../../skills/receipts/references/prices.md).
 - **O5.** agy read-only review mode: does `--mode plan` guarantee no writes?
 - **O6.** Exact soft-deny stderr text and quota-limit text for agy, and the
   quota-limit text for grok, captured verbatim for the failure signatures.
@@ -406,12 +407,13 @@ logins.
     `tool_info.parameters`, `tool_info.output` and `state`), then one terminal
     `result` line: `result.status` (`SUCCESS`), `result.response` (final text),
     `result.usage`.
-  - **O4, partly settled.** In both runs `total_tokens` equals `input_tokens` plus
+  - **O4, settled.** In both runs `total_tokens` equals `input_tokens` plus
     `output_tokens`. `cache_read_tokens` (70126 against 27154 input) is a separate
     bucket outside the total. `thinking_tokens` was smaller than `output_tokens` both
-    times (611 of 1416, 137 of 233), which is consistent with thinking being inside
-    output but does not prove it. The ledger matches the Codex uncached basis and
-    records cache and thinking separately.
+    times (611 of 1416, 137 of 233). Google AI Studio prices output
+    "including thinking tokens" (https://aistudio.google.com/docs/pricing, verified 2026-12-21).
+    The ledger's `tokens` basis is uncached input plus output, which already
+    includes thinking. `thinking_tokens` stays informational.
   - **O6, settled for the soft deny.** Without auto-approval, a command the run cannot
     get approved is denied, and the run still exits 0 with `result.status`
     `SUCCESS` and an empty `response`. Stderr says, verbatim: `jetski: no output

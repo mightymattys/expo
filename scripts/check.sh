@@ -488,12 +488,17 @@ EOF
 fi
 
 fire_skill=skills/fire/SKILL.md
-if grep -Eq '^Arguments: .*\[--worker grok\]' "$fire_skill" &&
+if grep -Eq '^Arguments: .*\[--worker grok\|agy\]' "$fire_skill" &&
   grep -Fq '](references/workers.md#grok)' "$fire_skill" &&
   grep -Fq '`grok-4.7`' "$fire_skill"; then
   ok "fire documents the explicit Grok worker, model and contract"
 else
   err "fire must document --worker grok, link references/workers.md#grok and name grok-4.7"
+fi
+if grep -Fq '`gemini-4-hydrogen-high`' "$fire_skill"; then
+  ok "fire names the agy model"
+else
+  err "fire must name gemini-4-hydrogen-high"
 fi
 
 # Ledger claude_tokens windows are per-job: every job-dir mint stamps $JOB/started.
@@ -807,6 +812,40 @@ PY
   ok "fire's Grok model and its ledger alias are priced"
 else
   err "Grok receipt pricing: ${grok_price_error:-parser failed}"
+fi
+if agy_price_error=$(python3 - "$PRICES" 2>&1 <<'PY'
+import re
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+header = "| Model | In $/MTok | Out $/MTok | 50/50 blend $/MTok | Source |"
+if lines.count(header) != 1:
+    sys.exit("expected one receipt price table")
+base, model = "gemini-4-hydrogen", "gemini-4-hydrogen-high"
+rows = {}
+for line in lines[lines.index(header) + 2:]:
+    if not line.startswith("|"):
+        break
+    cells = [cell.strip() for cell in line.split("|")[1:-1]]
+    if not cells or cells[0] not in (base, model):
+        continue
+    if (cells[0] in rows or len(cells) != 5 or not cells[4]
+            or not all(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", price) for price in cells[1:4])):
+        sys.exit(f"invalid or duplicate priced row for {cells[0]}")
+    rows[cells[0]] = cells[1:]
+if base not in rows or "alias of" in rows[base][-1]:
+    sys.exit(f"{base} must have a priced model row")
+if model not in rows or not re.search(
+        rf"\balias of {base} as of \d{{4}}-\d{{2}}-\d{{2}}\b", rows[model][-1]):
+    sys.exit(f"{model} must have a priced alias row resolving to {base}")
+if rows[model][:3] != rows[base][:3]:
+    sys.exit(f"{model} prices must match {base}")
+PY
+); then
+  ok "fire's agy model resolves to a priced alias"
+else
+  err "agy receipt pricing: ${agy_price_error:-parser failed}"
 fi
 asof=$(sed -n 's/.*verified \([0-9][0-9-]*\).*/\1/p' "$PRICES" | head -1)
 if [ -n "$asof" ]; then
@@ -1159,6 +1198,9 @@ import sys
 from pathlib import Path
 
 check = sys.argv[1]
+check_agy_exit = check == "agy-exit"
+if check_agy_exit:
+    check = "agy"
 sections = {}
 blocks = []
 section = fence = None
@@ -1215,6 +1257,10 @@ def commands(block):
         words = []
         tokens = list(lexer)
         for index, word in enumerate(tokens):
+            if check_agy_exit and not word:
+                # The agy invocation passes an empty string as its -p value.
+                words.append(word)
+                continue
             if all(char in ";&|" for char in word):
                 stamps_exit = (tokens[index:] == [";", "echo", "$?", ">", "$JOB/exit"]
                                and line.rstrip().endswith('; echo $? > "$JOB/exit"'))
@@ -1250,6 +1296,8 @@ for start, block in blocks:
                     or "EXPO_WORKER=1" not in prefix
                     or any(arg.split("=", 1)[0] == "--dangerously-skip-permissions" for arg in args)):
                 sys.exit(f"fence at line {start} requires agy sandbox, --model and EXPO_WORKER=1 without permission skipping")
+            if check_agy_exit and not stamps_exit:
+                sys.exit(f'fence at line {start} must end the agy invocation with echo $? > "$JOB/exit"')
 if not found:
     sys.exit(f"no fenced {check} invocation found")
 PY
@@ -1262,6 +1310,71 @@ PY
 workers_doc_check sections
 workers_doc_check grok
 workers_doc_check agy
+workers_doc_check agy-exit
+
+if agy_guard_error=$(python3 - <<'PY' 2>&1
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+guard = Path("scripts/agy-guard.sh").resolve()
+bypass = '{"toolCall":{"name":"run_command","args":{"BypassSandbox":true}}}'
+command = '{"toolCall":{"name":"run_command","args":{}}}'
+cases = [
+    ("without EXPO_WORKER", bypass, "", None),
+    ("BypassSandbox", bypass, "deny", "1"),
+    ("run_command without bypass", command, "allow", "1"),
+    ("edit_file", '{"toolCall":{"name":"edit_file"}}', "allow", "1"),
+    ("invalid JSON", "{", "deny", "1"),
+    ("JSON array", "[]", "deny", "1"),
+    ("missing toolCall.name", '{"toolCall":{}}', "deny", "1"),
+    ("without python3", command, "deny", "1"),
+]
+for name in (
+    "search_web", "read_url_content", "browser_open", "list_browser_tabs",
+    "click_browser_pixel", "call_mcp_tool", "start_subagent_task", "search_marketplace",
+):
+    cases.append((name, json.dumps({"toolCall": {"name": name}}), "deny", "1"))
+
+with tempfile.TemporaryDirectory() as sh_path:
+    Path(sh_path, "sh").symlink_to("/bin/sh")
+    for label, payload, expected, worker in cases:
+        env = os.environ.copy()
+        if worker is None:
+            env.pop("EXPO_WORKER", None)
+        else:
+            env["EXPO_WORKER"] = worker
+        if label == "without python3":
+            env["PATH"] = sh_path
+        try:
+            run = subprocess.run([guard], input=payload, text=True, capture_output=True,
+                                 timeout=5, env=env)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            sys.exit(f"{label}: cannot run guard: {error}")
+        if run.returncode or run.stderr:
+            sys.exit(f"{label}: guard exited {run.returncode}, stderr={run.stderr!r}")
+        if not expected and not run.stdout:
+            continue
+        try:
+            decision = json.loads(run.stdout)
+        except ValueError:
+            decision = None
+        if expected == "allow" and decision == {"decision": "allow"}:
+            continue
+        if (expected == "deny" and isinstance(decision, dict)
+                and decision.get("decision") == "deny"
+                and isinstance(decision.get("reason"), str) and decision["reason"].strip()):
+            continue
+        sys.exit(f"{label}: expected {expected or 'silence'}, got {run.stdout!r}")
+PY
+); then
+  ok "agy guard enforces the worker permission table and fails closed"
+else
+  err "agy guard: ${agy_guard_error:-test runner failed}"
+fi
 
 stage_stream_job() { # job-dir worker
   local job=$1 fixture="scripts/fixtures/ledger-$2-clean"

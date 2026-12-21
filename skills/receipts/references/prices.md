@@ -2,6 +2,7 @@
 
 OpenAI and Anthropic prices verified 2026-12-13.
 Grok prices verified 2026-12-21.
+Google prices verified 2026-12-21.
 
 For receipt estimates only. Job logs report the worker's uncached input + output
 combined, with no in/out split, so receipts price tokens at the 50/50 blend
@@ -40,6 +41,13 @@ https://docs.grok.com/docs/pricing;
 current pricing page: https://docs.grok.com/developers/pricing). Receipts exclude
 cache tokens from pricing, as with Codex.
 
+For `gemini-4-hydrogen`, both tables use the same Standard paid-tier rates from
+AI Studio and Global rates from Google Cloud, verified 2026-12-21. Neither page
+lists a long-context tier for this model. AI Studio prices output
+"including thinking tokens". agy's `output_tokens` already includes thinking, so use the
+ledger's `tokens` basis and treat `thinking_tokens` as informational.
+(https://aistudio.google.com/docs/pricing, https://cloud.google.com/vertex-ai/generative-ai/pricing)
+
 | Model | In $/MTok | Out $/MTok |
 |---|---|---|
 | gpt-6.2-sol | 4.00 | 15.00 |
@@ -53,6 +61,7 @@ cache tokens from pricing, as with Codex.
 | gpt-5.6-terra | 4.00 | 18.00 |
 | gpt-5.6-luna | 0.40 | 1.80 |
 | grok-4.7 | 4.00 | 12.00 |
+| gemini-4-hydrogen | 1.50 | 7.50 |
 
 The threshold is per request, and a run makes many. But the run's total is an upper bound
 on any single request inside it, which settles most cases: **a run whose total token count
@@ -94,10 +103,19 @@ verified 2026-12-21).
 | gpt-5.6-luna | 0.20 | 1.20 | 0.70 | https://developers.openai.com/api/docs/models/gpt-5.6-luna |
 | grok-4.7 | 2.00 | 6.00 | 4.00 | https://docs.grok.com/docs/models/grok-4.7; https://docs.grok.com/docs/pricing; https://docs.grok.com/developers/pricing - short-context rates verified 2026-12-21 |
 | grok-4.7-build | 2.00 | 6.00 | 4.00 | https://docs.grok.com/docs/models/grok-4.7 (price); mapping: [Grok clean capture](../../../scripts/fixtures/ledger-grok-clean.stream) - alias of grok-4.7 as of 2026-12-21 (`init.model` is `grok-4.7` and the result's `modelUsage` key is `grok-4.7-build`). https://docs.grok.com/developers/pricing lists no `grok-4.7-build` model ID. The captured run was billed through the user's Grok plan (OAuth), so this is an API-list estimate. |
+| gemini-4-hydrogen | 1.50 | 7.50 | 4.50 | https://aistudio.google.com/docs/pricing (Standard paid tier), https://cloud.google.com/vertex-ai/generative-ai/pricing (Global), verified 2026-12-21 |
+| gemini-4-hydrogen-high | 1.50 | 7.50 | 4.50 | https://aistudio.google.com/docs/pricing (price), alias of gemini-4-hydrogen as of 2026-12-21 |
+| gemini-4-hydrogen-medium | 1.50 | 7.50 | 4.50 | https://aistudio.google.com/docs/pricing (price), alias of gemini-4-hydrogen as of 2026-12-21 |
 | claude-fable-5 | 10.00 | 50.00 | 30.00 | https://platform.claude.com/docs/en/about-claude/pricing |
 | claude-fable-5-1 | 10.00 | 50.00 | 30.00 | https://platform.claude.com/docs/en/about-claude/pricing - same blend as Fable 5; its cheaper cache-read multiplier does not affect a 50/50 in/out blend |
 | claude-opus-5-5 | 4.00 | 20.00 | 12.00 | https://platform.claude.com/docs/en/about-claude/pricing |
 | claude-opus-5 | 5.00 | 25.00 | 15.00 | https://platform.claude.com/docs/en/about-claude/pricing - legacy but still served; kept because it orchestrates and appears as `orchestrator` on existing ledger rows |
+
+The [agy capture](../../../scripts/fixtures/ledger-agy-clean.stream) records
+`init.model` as `gemini-4-hydrogen-high`. The [P0 results](../../../docs/plans/multi-worker.md#p0-results-so-far-2026-12-21)
+record both effort-suffixed IDs in `agy models`. Google prices them under the
+base model `gemini-4-hydrogen`. (https://aistudio.google.com/docs/pricing,
+https://cloud.google.com/vertex-ai/generative-ai/pricing, verified 2026-12-21)
 
 Only models the kitchen actually runs, plus known banner aliases whose logged names
 need receipt pricing, belong in this table (GPT-6 tiers as workers, Opus 5.5 as the

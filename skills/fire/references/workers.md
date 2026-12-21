@@ -1,7 +1,7 @@
 # Worker contract
 
-Fire reaches Grok through its explicit `--worker grok` option. agy is documented
-only. The native CLI behavior comes from the
+Fire reaches Grok and agy through explicit `--worker grok` and `--worker agy`
+options. Fire selects neither automatically. The native CLI behavior comes from the
 [plan's P0 results](../../../docs/plans/multi-worker.md#p0-results-so-far-2026-12-21),
 measured on Grok 1.0.116 and agy 1.6.1 on 2026-12-21.
 
@@ -104,9 +104,13 @@ still uncaptured.
 ### Preflight
 
 Require `agy --version` at or above 1.6.1 and exit 0 from `agy login --status`.
-Require the enabled `expo-sandbox-guard` hook in `~/.gemini/config/hooks.json`.
-With `EXPO_WORKER=1`, the installed guard must return `deny` for the synthetic
-payload `{"toolCall":{"name":"run_command","args":{"BypassSandbox":true}}}`.
+Require the selected model ID in `agy models`. Use `cmp -s "${CLAUDE_PLUGIN_ROOT}/scripts/agy-guard.sh" "$HOME/.gemini/config/expo-agy-guard.sh"`
+to verify the executable installed copy is identical. In `~/.gemini/config/hooks.json`,
+verify the enabled `expo-sandbox-guard` entry runs that absolute path as a command
+hook under `PreToolUse` with matcher `*`. Run the installed guard with
+`EXPO_WORKER=1` and feed it
+`{"toolCall":{"name":"run_command","args":{"BypassSandbox":true}}}` on stdin.
+Require a JSON `deny` with reason `expo: commands must stay inside the sandbox`.
 
 ### Invocation
 
@@ -118,14 +122,16 @@ jq -Rsc '{event:"user",message:{content:.}}' "$JOB/ticket.md" > "$JOB/ticket.jso
 env EXPO_WORKER=1 agy --input-format stream-json --output-format stream-json \
   --sandbox --mode accept-edits --settings '{"permissions":{"allow":["command(*)"]}}' \
   --disable-slash-commands --model <model> -p "" \
-  < "$JOB/ticket.jsonl" > "$JOB/stream.jsonl" 2> "$JOB/job.log"
+  < "$JOB/ticket.jsonl" > "$JOB/stream.jsonl" 2> "$JOB/job.log"; echo $? > "$JOB/exit"
 ```
 
 ### Sandbox
 
-Seatbelt confines commands through the guard hook, which denies requests to run
-outside the sandbox. The hook fails open if it is missing, times out, or emits
-invalid JSON, so a failed preflight blocks the run.
+Seatbelt confines commands and disables their network access. The guard hook
+denies requests to run outside the sandbox. agy proceeds without a decision if
+the hook is missing, times out, or emits invalid JSON, so a failed preflight
+blocks the run. The init line reports `--mode accept-edits` as `permission_mode`
+`request-review`; `always-proceed` means permissions were skipped.
 
 ### Result
 
@@ -133,7 +139,8 @@ Save the last stream line's `.result.response` to `$JOB/result.md`.
 
 ### Failure signatures
 
-Non-zero exit, a last line whose `event` differs from `result`, a
+Missing or non-zero `$JOB/exit`, a missing or unparseable last stream line,
+a last line whose `event` differs from `result`, a
 `.result.status` other than `SUCCESS`, or an empty response. Any `job.log` line
 containing `jetski: no output produced` or `auto-denied` is a soft deny and fails
 the run even with exit 0 and `SUCCESS`. A `step_update` with
