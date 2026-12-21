@@ -1,0 +1,2 @@
+Added `mul` to calc.py and `test_mul` to test_calc.py; `python3 -m pytest -q` reported `2 passed`.
+

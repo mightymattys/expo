@@ -1105,6 +1105,236 @@ fixture_nonempty() {
   return 1
 }
 
+# The worker contract is executable policy for later routing phases.
+workers_doc_check() {
+  local detail
+  if detail=$(python3 - "$1" <<'PY' 2>&1
+import re
+import shlex
+import sys
+from pathlib import Path
+
+check = sys.argv[1]
+sections = {}
+blocks = []
+section = fence = None
+try:
+    lines = Path("skills/fire/references/workers.md").read_text(encoding="utf-8").splitlines()
+except (OSError, UnicodeError) as error:
+    sys.exit(str(error))
+for number, line in enumerate(lines, 1):
+    marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+    if fence is not None:
+        if (marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+                and not marker[2].strip()):
+            blocks.append((start, "\n".join(block)))
+            fence = None
+        else:
+            block.append(line)
+    elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
+        fence, start, block = marker[1], number, []
+    else:
+        heading = re.fullmatch(r" {0,3}(#{2,3})(?=[ \t]|$)[ \t]*(.*?)(?:[ \t]+#+)?[ \t]*", line)
+        if heading:
+            level, title = heading.groups()
+            if level == "##":
+                section = title
+                if section in sections:
+                    sys.exit(f"duplicate section: {section}")
+                sections[section] = []
+            elif section is not None:
+                sections[section].append(title)
+            else:
+                sys.exit(f"subsection outside a worker section: {title}")
+if fence is not None:
+    sys.exit(f"unclosed fence on line {start}")
+
+if check == "sections":
+    expected = ["Preflight", "Invocation", "Sandbox", "Result", "Failure signatures",
+                "Quota and auth"]
+    if sections != dict.fromkeys(("codex", "grok", "agy"), expected):
+        sys.exit("expected codex, grok and agy with all six subsections in order")
+    sys.exit(0)
+
+grok_env = {
+    "GROK_CLAUDE_AGENTS_ENABLED=0", "GROK_CLAUDE_HOOKS_ENABLED=0",
+    "GROK_CLAUDE_MCPS_ENABLED=0", "GROK_CLAUDE_RULES_ENABLED=0",
+    "GROK_CLAUDE_SKILLS_ENABLED=0", "GROK_MANAGED_MCPS_ENABLED=0",
+}
+
+def commands(block):
+    for line in block.replace("\\\n", "").splitlines():
+        # Parse simple shell commands, keeping other commands and comments from
+        # supplying flags or environment variables to the invocation being checked.
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        words = []
+        for word in lexer:
+            if all(char in ";&|" for char in word):
+                yield words
+                words = []
+            else:
+                words.append(word)
+        yield words
+
+found = 0
+for start, block in blocks:
+    if check not in block:
+        continue
+    for words in commands(block):
+        prefix = []
+        while words and (words[0] in ("env", "command", "if", "then", "do", "!")
+                         or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", words[0])):
+            prefix.append(words.pop(0))
+        if not words or Path(words[0]).name != check:
+            continue
+        args = words[1:]
+        if check == "grok":
+            found += 1
+            if (not any(pair in (("--sandbox", "workspace"), ("--sandbox", "read-only"))
+                        for pair in zip(args, args[1:]))
+                    or "-m" not in args[:-1] or not grok_env.issubset(prefix)):
+                sys.exit(f"fence at line {start} requires grok sandbox, -m and all six isolation variables")
+        elif any(arg == "--output-format" or arg.startswith("--output-format=") for arg in args):
+            found += 1
+            if ("--sandbox" not in args or "--model" not in args[:-1]
+                    or "EXPO_WORKER=1" not in prefix
+                    or any(arg.split("=", 1)[0] == "--dangerously-skip-permissions" for arg in args)):
+                sys.exit(f"fence at line {start} requires agy sandbox, --model and EXPO_WORKER=1 without permission skipping")
+if not found:
+    sys.exit(f"no fenced {check} invocation found")
+PY
+  ); then
+    ok "workers.md $1 contract"
+  else
+    err "workers.md $1 contract: $detail"
+  fi
+}
+workers_doc_check sections
+workers_doc_check grok
+workers_doc_check agy
+
+stage_stream_job() { # job-dir worker
+  local job=$1 fixture="scripts/fixtures/ledger-$2-clean"
+  mkdir "$job" && cp "$fixture.stream" "$job/stream.jsonl" &&
+    cp "$fixture.result" "$job/result.md" && cp "$fixture.log" "$job/job.log" &&
+    printf '%s\n' "$2" > "$job/worker" &&
+    printf '%s\n' '2026-01-02T00:00:00Z' > "$job/started" &&
+    printf '%s\n' 'tier: sol shape=standard override=no' > "$job/tier"
+}
+
+mutate_stream_job() { # job-dir worker scenario
+  local job=$1 worker=$2 stream="$1/stream.jsonl"
+  case "$3" in
+    terminal-not-last) printf '{}\n' >> "$stream" ;;
+    missing-result) rm "$job/result.md" ;;
+    wrong-result) printf 'Different result.\n' > "$job/result.md" ;;
+    invalid-json) sed -i.bak '2s/.*/not JSON/' "$stream" ;;
+    bad-worker) printf 'gemini\n' > "$job/worker" ;;
+    soft-deny) cp scripts/fixtures/ledger-agy-softdeny.log "$job/job.log" ;;
+    terminal-error|bypass-done|two-models)
+      python3 - "$stream" "$worker" "$3" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+stream, worker, scenario = sys.argv[1:]
+path = Path(stream)
+events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+terminal = events[-1]
+if scenario == "terminal-error":
+    if worker == "grok":
+        terminal["is_error"] = True
+    else:
+        terminal["result"]["status"] = "ERROR"
+elif scenario == "bypass-done":
+    step = next(event["step_update"] for event in events if event["event"] == "step_update"
+                and event["step_update"]["tool_name"] == "run_command"
+                and event["step_update"]["state"] == "DONE")
+    step["tool_info"]["parameters"]["BypassSandbox"] = True
+else:
+    models = terminal["modelUsage"]
+    if len(models) != 1 or "extra-model" in models:
+        sys.exit("expected one served model in clean grok fixture")
+    models["extra-model"] = {}
+path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+PY
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+for worker in grok agy; do
+  scenarios=(clean terminal-not-last terminal-error missing-result wrong-result invalid-json bad-worker)
+  if [ "$worker" = grok ]; then
+    scenarios+=(two-models)
+  else
+    scenarios+=(soft-deny bypass-done)
+  fi
+  for scenario in "${scenarios[@]}"; do
+    fixture="ledger-$worker-$scenario"
+    job="$LEDGER_FIX/$fixture"
+    if ! stage_stream_job "$job" "$worker" ||
+      { [ "$scenario" != clean ] && ! mutate_stream_job "$job" "$worker" "$scenario"; }; then
+      err "ledger-append.py $fixture could not stage fixture"
+      continue
+    fi
+    ledger="$job/ledger.jsonl"
+    out=$(python3 scripts/ledger-append.py --job "$job" --skill fire --repo fixture \
+      --ledger "$ledger" 2>"$job/ledger.stderr")
+    rc=$?
+    if [ "$scenario" = clean ]; then
+      if [ "$rc" -eq 0 ] && [ -s "$ledger" ] && [ "$(wc -l < "$ledger")" -eq 1 ] &&
+        [ "$(cat "$ledger")" = "$out" ] && [ "$(cat "$job/.ledgered")" = "$out" ] &&
+        sed -E 's/"ts":"[^"]+"/"ts":"<ts>"/' "$ledger" |
+          diff -q "scripts/fixtures/$fixture.expected" - >/dev/null; then
+        ok "ledger-append.py $fixture matches its golden"
+      else
+        err "ledger-append.py $fixture expected one golden line (rc $rc): $out"
+      fi
+    else
+      warning=
+      case "$scenario" in
+        bad-worker) warning='worker stamp invalid:' ;;
+        soft-deny) warning='agy job not ledgered: soft deny' ;;
+        bypass-done) warning='agy job not ledgered: BypassSandbox step reached DONE' ;;
+      esac
+      if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ ! -e "$ledger" ] && [ ! -e "$job/.ledgered" ] &&
+        { [ -z "$warning" ] || grep -Fq "ledger-append: $warning" "$job/ledger.stderr"; }; then
+        ok "ledger-append.py rejects $fixture"
+      else
+        err "ledger-append.py $fixture expected no row and any required warning (rc $rc): $out"
+      fi
+    fi
+  done
+done
+
+if detail=$(python3 - "$LEDGER_FIX" <<'PY' 2>&1
+import runpy
+import sys
+from pathlib import Path
+
+tier_record = runpy.run_path("scripts/ledger-append.py")["tier_record"]
+job = Path(sys.argv[1]) / "tier-worker"
+job.mkdir()
+for suffix, expected_worker in (("", None), (" worker=grok", "grok"), (" worker=gemini", None)):
+    (job / "tier").write_text(f"tier: sol shape=standard override=no{suffix}\n", encoding="utf-8")
+    record, error = tier_record(job)
+    expected = {"tier": "sol", "shape": "standard", "override": False}
+    if expected_worker is not None:
+        expected["worker"] = expected_worker
+    if suffix == " worker=gemini":
+        if record is not None or error != "first line does not match the tier format":
+            sys.exit("accepted worker=gemini")
+    elif record != expected or error is not None:
+        sys.exit(f"wrong record for {suffix.strip() or 'the original format'}: {record}, {error}")
+PY
+); then
+  ok "ledger-append.py tier accepts the original format and worker=grok, rejects worker=gemini"
+else
+  err "ledger-append.py tier worker suffix: $detail"
+fi
+
 stage_limit_job() { # job-dir fixture-name scenario
   local job=$1 base="scripts/fixtures/$2" fixtures=scripts/fixtures
   mkdir "$job" && fixture_nonempty "$base.log" && cp "$base.log" "$job/job.log" || return 1

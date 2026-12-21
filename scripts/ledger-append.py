@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append measured Codex jobs to expo's running ledger, or nothing."""
+"""Append measured worker jobs to expo's running ledger, or nothing."""
 import argparse
 import json
 import os
@@ -27,8 +27,10 @@ FINDINGS_MAX_LINES = 10000
 # Syntax only, never routing policy: `tier: sol shape=mechanical override=no` is recorded
 # as declared, because that mismatch is the misroute this field exists to count (#11).
 # Rejecting it would make a misroute indistinguishable from a missing tier record.
+WORKERS = ("codex", "grok", "agy")
 TIER_RE = re.compile(
-    r"^tier: (sol|luna|astra) shape=(mechanical|standard|complex) override=(yes|no)$"
+    r"^tier: (sol|luna|astra) shape=(mechanical|standard|complex) override=(yes|no)"
+    r"(?: worker=(codex|grok|agy))?$"
 )
 SKILLS = ("fire", "taste", "refire", "simmer")
 APPENDED = "appended"
@@ -118,6 +120,98 @@ def measured_job(job):
         return None
     value = match.group(1).replace(",", "")
     return model, int(value), workdir
+
+
+def object_field(event, key):
+    value = event.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def reject_json_constant(value):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def measured_stream_job(job, worker):
+    metadata = {"worker": worker, "tokens_basis": "input+cache+output"}
+    try:
+        if worker == "agy":
+            # A captured soft deny can still have exit 0 and a SUCCESS result.
+            log = os.path.join(job, "job.log")
+            if os.path.lexists(log):
+                with open(log, encoding="utf-8") as source:
+                    for line in source:
+                        if "jetski: no output produced" in line or "auto-denied" in line:
+                            print(f"ledger-append: agy job not ledgered: soft deny in {log}",
+                                  file=sys.stderr)
+                            return None
+
+        init = terminal = None
+        with open(os.path.join(job, "stream.jsonl"), encoding="utf-8") as source:
+            for number, line in enumerate(source):
+                if not line.strip():
+                    continue
+                event = json.loads(line, parse_constant=reject_json_constant)
+                if not isinstance(event, dict):
+                    return None
+                if number == 0:
+                    init = event
+                terminal = event
+                if worker == "agy" and event.get("event") == "step_update":
+                    step = object_field(event, "step_update")
+                    tool = object_field(step, "tool_info")
+                    parameters = object_field(tool, "parameters")
+                    if step.get("state") == "DONE" and parameters.get("BypassSandbox") is True:
+                        print("ledger-append: agy job not ledgered: BypassSandbox step reached DONE",
+                              file=sys.stderr)
+                        return None
+
+        if init is None or terminal is None:
+            return None
+        if worker == "grok":
+            if init.get("type") != "system" or init.get("subtype") != "init":
+                return None
+            if (terminal.get("type") != "result" or terminal.get("subtype") != "success"
+                    or terminal.get("is_error") is not False):
+                return None
+            models = object_field(terminal, "modelUsage")
+            if len(models) != 1:
+                return None
+            model = next(iter(models))
+            result = terminal.get("result")
+            usage = object_field(terminal, "usage")
+            fields = ("input_tokens", "cache_read_input_tokens",
+                      "cache_creation_input_tokens", "output_tokens")
+        else:
+            result_event = object_field(terminal, "result")
+            if (init.get("event") != "init" or terminal.get("event") != "result"
+                    or result_event.get("status") != "SUCCESS"):
+                return None
+            init = object_field(init, "init")
+            model = init.get("model")
+            result = result_event.get("response")
+            usage = object_field(result_event, "usage")
+            fields = ("input_tokens", "cache_read_tokens", "output_tokens")
+            if "thinking_tokens" in usage:
+                fields += ("thinking_tokens",)
+
+        if not isinstance(model, str) or not model or not isinstance(result, str) or not result:
+            return None
+        if any(type(usage.get(field)) is not int or usage[field] < 0 for field in fields):
+            return None
+        if fields[-1] == "thinking_tokens":
+            metadata["thinking_tokens"] = usage["thinking_tokens"]
+            fields = fields[:-1]
+        with open(os.path.join(job, "result.md"), encoding="utf-8", newline="") as source:
+            if source.read().rstrip() != result.rstrip():
+                return None
+    except (OSError, ValueError, RecursionError) as error:
+        print(f"ledger-append: {worker} job not ledgered: {error}", file=sys.stderr)
+        return None
+
+    workdir = init.get("cwd")
+    return model, sum(usage[field] for field in fields), (
+        workdir if isinstance(workdir, str) else None
+    ), metadata
 
 
 def started_stamp(job):
@@ -243,12 +337,29 @@ def tier_record(job):
     match = TIER_RE.fullmatch(first_line.removesuffix("\n"))
     if not match:
         return None, "first line does not match the tier format"
-    tier, shape, override = match.groups()
-    return {
+    tier, shape, override, worker = match.groups()
+    record = {
         "tier": tier,
         "shape": shape,
         "override": override == "yes",
-    }, None
+    }
+    if worker is not None:
+        record["worker"] = worker
+    return record, None
+
+
+def worker_stamp(job):
+    stamp = os.path.join(job, "worker")
+    if not os.path.lexists(stamp):
+        return "codex", None
+    try:
+        with open(stamp, encoding="utf-8") as source:
+            worker = source.read().removesuffix("\n")
+    except (OSError, UnicodeError) as error:
+        return None, str(error)
+    if worker not in WORKERS:
+        return None, "expected one line containing codex, grok or agy"
+    return worker, None
 
 
 def account_stamp(job):
@@ -328,6 +439,10 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
     if not os.path.isdir(job):
         print(f"ledger-append: job directory not found: {job}", file=sys.stderr)
         return PER_DIR_ERROR
+    worker, worker_error = worker_stamp(job)
+    if worker_error:
+        print(f"ledger-append: worker stamp invalid: {worker_error}", file=sys.stderr)
+        return SKIPPED
     verdict, classify_error = classify_stamp(job)
     if classify_error:
         print(f"ledger-append: classify stamp ignored: {classify_error}", file=sys.stderr)
@@ -337,8 +452,13 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
     limited = verdict == "limit"
 
     measured = None
+    metadata = {}
     measurement_status = SKIPPED
-    if not os.path.isfile(log):
+    if worker != "codex":
+        stream_measurement = measured_stream_job(job, worker)
+        if stream_measurement is not None:
+            *measured, metadata = stream_measurement
+    elif not os.path.isfile(log):
         print(f"ledger-append: job log not found: {log}", file=sys.stderr)
         measurement_status = PER_DIR_ERROR
     else:
@@ -376,6 +496,8 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
     if skill == "fire":
         tier, tier_error = tier_record(job)
         if tier is not None:
+            # The worker stamp determines the measurement path and row attribution.
+            tier.pop("worker", None)
             line.update(tier)
     outcome = None
     outcome_error = None
@@ -392,6 +514,7 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
         line["account"] = account
     if limited:
         line["limited_attempts"] = 1
+    line.update(metadata)
 
     try:
         parent = os.path.dirname(os.path.abspath(ledger))
