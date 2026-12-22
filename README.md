@@ -109,6 +109,7 @@ List the login in `~/.config/expo/accounts.json`, which you write yourself:
 
 ```json
 {
+  "codex": [{ "label": "default", "home": "~/.codex" }],
   "claude": [
     {
       "label": "work",
@@ -119,6 +120,9 @@ List the login in `~/.config/expo/accounts.json`, which you write yourself:
   ]
 }
 ```
+
+Keep the `codex` entry: once the file exists it lists every login there is, so without
+it expo has no Codex login to use.
 
 Sign that directory in from your own terminal with
 `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`, then run `/expo:mise` to check it.
@@ -134,8 +138,9 @@ Sign that directory in from your own terminal with
 - **Review stays on Codex.** With no Codex login available, the report says the change
   was not reviewed.
 
-*Limit detection and the worker are covered by fixtures; a real spillover run has not
-happened yet.* Design and probe results:
+*The Claude worker has run one real task; the switch triggered by a Codex limit is so
+far covered only by fixtures. Any refused tool call marks a Claude run `denied`, even if
+the worker then finished another way, so check the denials before discarding its work.* Design and probe results:
 [docs/plans/account-fallback.md](docs/plans/account-fallback.md).
 
 ## Optional Grok and Gemini workers
