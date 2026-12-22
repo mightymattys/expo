@@ -62,7 +62,7 @@ heal jobs whose serve ended before its final sweep.
    started Grok or agy run using its failure signatures.
 
    If Codex fails preflight or a Codex run is classified `limit` after any account
-   fallback in plating (another Codex login, then Claude spillover) found nothing
+   fallback in plating (Claude spillover; a second Codex login is not yet supported) found nothing
    to launch, offer the first
    eligible worker for the task's shape from the [fallback workers table](#fallback-workers)
    whose own preflight passes. Use its normal model pin. Under an autonomous
