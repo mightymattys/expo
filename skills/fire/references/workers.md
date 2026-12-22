@@ -1,7 +1,7 @@
 # Worker contract
 
 Fire reaches Grok and agy through explicit `--worker grok` and `--worker agy`
-options. Fire selects neither automatically. If either fails preflight, follow
+options or through [fire's worker fallback](../SKILL.md#fallback-workers). If an explicit choice fails preflight, follow
 [fire's Codex fallback rule](../SKILL.md#preflight-all-deterministic-run-before-writing-the-ticket).
 The native CLI behavior comes from the
 [plan's P0 results](../../../docs/plans/multi-worker.md#p0-results-so-far-2026-12-21),

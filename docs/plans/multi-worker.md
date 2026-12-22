@@ -271,12 +271,19 @@ worker.
 | P2 Grok end to end | `fire --worker grok`, plating, mise detection, prices rows | One real grok fire ledgered and reviewed |
 | P3 agy | agy section, invariant 3, soft-deny detection | One real agy fire ledgered and reviewed |
 | P4 Pipeline | serve, refire and simmer carry `worker:`; the lineage note; worker fallback | A serve with `--worker grok` completes; a forced preflight failure falls back correctly |
-| P5 Evidence | Bench arms for grok and agy on the four tasks; RESULTS re-rendered; routing rows updated where the evidence supports it; invariant 5 | The table cites measured rows |
+| P5 Evidence | Worker runs on the four tasks; WORKERS report; measured fallback routes; invariant 5 | The fallback table cites verified measurements |
 | P6 Surface | README, design.md (cited), AGENTS.md map, templates, manifests, diagram re-render, CHANGELOG, version bump | Release checks green |
 
 **Approach.** P1 through P4 are spec-able and go through `expo:fire` stage by stage,
 with each diff reviewed line by line. P0 and P5 need live runs on the user's
 logins.
+
+### P5 results (2026-12-22)
+
+The user kept Codex as the default for every shape and approved Grok and agy
+as fallback targets only. [WORKERS.md](../../bench/WORKERS.md) records the
+measurements and fallback order. The evidence gate for first-choice routing
+stays closed.
 
 ## Open items to settle live in P0
 

@@ -31,8 +31,8 @@ an autonomous routing policy in the user's CLAUDE.md pre-authorizes the delegati
 the one-line announcement then replaces the proposal: announce and fire.
 
 Arguments: `[--tier sol|luna|astra] [--worker grok|agy] <task>`. Strip both flags
-and their values from the task text. Use Codex by default and select Grok or agy
-only when explicitly requested.
+and their values from the task text. Codex is the first choice for every shape.
+Grok and agy can be selected explicitly or through worker fallback.
 
 ## Preflight (all deterministic, run before writing the ticket)
 
@@ -40,7 +40,7 @@ First run the same session-scratchpad sweep that plating runs (step 6 below), to
 heal jobs whose serve ended before its final sweep.
 
 1. **Git repo with at least one commit** - `git rev-parse HEAD` succeeds. Codex refuses non-repos by default, and diff review needs a baseline. If not: tell the user to `git init` / make an initial commit first.
-2. **Worker ready** - for Codex, `test -f ~/.codex/expo.config.toml`. This check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). If missing: stop and offer `/expo:mise`. For Grok, follow the version, auth text and MCP checks in [the worker contract](references/workers.md#grok).
+2. **Worker ready** - for Codex, check `command -v codex` and `test -f ~/.codex/expo.config.toml`. The profile check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). For Grok, follow the version, auth text and MCP checks in [the worker contract](references/workers.md#grok).
    For [agy](references/workers.md#agy), select the model below first. Check
    `agy --version` (1.6.1 or later), `agy login --status` (exit 0), and
    `agy models` (the chosen ID). Use `cmp` against the plugin's guard, verify the
@@ -58,10 +58,32 @@ heal jobs whose serve ended before its final sweep.
    `from=<grok|agy> reason=<the failed check>`.
 
    Only a worker preflight failure triggers this fallback. Plate and report a
-   started Grok or agy run using its failure signatures. A Codex preflight or
-   limit failure never falls back to Grok or agy.
+   started Grok or agy run using its failure signatures.
+
+   If Codex fails preflight or a Codex run is classified `limit` after any
+   [account fallback](../../docs/plans/account-fallback.md), offer the first
+   eligible worker for the task's shape from the [fallback workers table](#fallback-workers)
+   whose own preflight passes. Use its normal model pin. Under an autonomous
+   routing policy, switch and announce in one line naming the worker, pin and
+   failed check or limit. For Grok, say that commands have network access on macOS.
+   Otherwise ask before switching. Run it as a normal Grok or agy job with a fresh
+   job directory, `$JOB/worker`, and the ` worker=` tier suffix. Write
+   `from=codex reason=<failed check or limit>` to `$JOB/fallback`.
+   Allow at most one worker fallback hop per launch. Never go back to the worker
+   that just failed. If Codex preflight fails and no fallback launches, report the
+   failed check and offer `/expo:mise`.
 3. **Job directory** - mint one per fire: `JOB=$(mktemp -d "$SCRATCHPAD/fire-<label>-XXXXXX")` (`$SCRATCHPAD` = your session scratchpad directory; substitute its absolute path); a short descriptive label is welcome. The `fire-` prefix is not optional: the sweep reads the stage from it, and a job dir without it never reaches the running tab. Then stamp its start: `date -u +%Y-%m-%dT%H:%M:%SZ > "$JOB/started"` and its repo from the same repo-root cwd: `git rev-parse --path-format=absolute --git-common-dir > "$JOB/git-common-dir"` - the ledger's `claude_tokens` window opens here. Never share ticket/result/log paths between jobs - fixed paths let concurrent or sequential runs clobber each other and serve a stale result as a fresh success.
 4. **Snapshot the tree** - if `git status --porcelain` is non-empty, warn the user their uncommitted changes will share the tree with the worker's edits (suggest committing/stashing first), and either way save the baseline: `git diff > "$JOB/pre-fire.patch"; git status --short > "$JOB/pre-fire.status"`. At plating you review the worker's delta against this baseline, not the raw diff.
+
+## Fallback workers
+
+The order comes from the [worker benchmark](../../bench/WORKERS.md#fallback-eligibility).
+
+| shape | eligible fallback workers |
+| --- | --- |
+| mechanical | `grok`, `agy` |
+| standard | `agy`, `grok` |
+| complex | `agy`, `grok` |
 
 ## Writing the ticket
 
@@ -179,7 +201,7 @@ A long run need not be a silent one. If the user opted into progress ticks (or s
 ## Plating - when the job exits
 
 1. **Check the outcome before trusting the plate.** For Grok or agy, extract the result as above and check the [Grok](references/workers.md#grok) or [agy](references/workers.md#agy) failure signatures. For agy, fail even with exit 0 and `SUCCESS` if stderr contains `jetski: no output produced` or `auto-denied`, the response is empty, or a `BypassSandbox: true` step reached `DONE`. On failure, report the stderr tail and last stream line verbatim when available. Skip the account classifier for both workers. For Codex, if `$JOB/exit` is missing or non-zero, or `$JOB/result.md` is missing or empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" classify --job "$JOB" > "$JOB/classify"` and act on its first line. Read the login label from `$JOB/account` (absent means `default`). Never present a missing result as a clean outcome. (MCP transport errors near the top of the log are usually harmless noise from the user's Codex-side MCP servers - the real signal is the last lines.)
-   - `limit`: Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" pick --worker codex --repo "$(git rev-parse --show-toplevel)" --after default`, passing one `--after` per label already tried in this stage. On exit 3, name the limited login, report pick's reasons and the reset time if classify printed `resets_at=`, and offer two options: wait for the reset or have the chef cook it. If pick returns a login, say a second login is not yet supported and report as for exit 3. If pick errors, report that diagnostic with the limit. Never re-fire on the same login. Use the current skill's plating ledger command for the limited job and surface any ledger warnings.
+   - `limit`: Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" pick --worker codex --repo "$(git rev-parse --show-toplevel)" --after default`, passing one `--after` per label already tried in this stage. On exit 3, name the limited login and report pick's reasons and the reset time if classify printed `resets_at=`. If pick returns a login, say a second login is not yet supported and report as for exit 3. If pick errors, report that diagnostic with the limit. Never re-fire on the same login. Use the current skill's plating ledger command for the limited job and surface any ledger warnings. After account handling, apply the worker fallback rule in preflight with `reason=limit`. On a switch, reuse the ticket and snapshot the current tree in the new job directory. If no fallback launches, offer to wait for the reset or have the chef cook it.
    - `auth`: Quote the matching line from the last 20 lines of `$JOB/job.log` verbatim (an HTTP 401 status, `401 Unauthorized`, or `Not logged in`). Name the login and ask the user to run `codex login` in their own terminal. Keep the same login.
    - `fail` (or any other verdict on a failed run): Show the log tail verbatim and offer one rerun or taking over yourself.
 2. For Codex, glance at the log's opening banner: its `sandbox:` line is ground truth for what actually ran. If it isn't `workspace-write`, say so. For Grok, read `permissionMode` and `cwd` from the stream's init line and flag a mismatch with the invocation. For agy, check `init.permission_mode` and `init.cwd` from the init line: agy 1.6.1 reports `--mode accept-edits` as `request-review`, and `always-proceed` means permissions were skipped - flag that, a missing init, or a `cwd` other than the repo root.
@@ -201,4 +223,4 @@ Cap follow-ups at two rounds. If it's still not right after two deltas, take ove
 
 ## If Codex is unavailable
 
-If `codex` is missing, unauthenticated, or the profile doesn't exist (preflight step 2), say so and offer to run `/expo:mise` - don't silently implement the task yourself without telling the user the delegation failed.
+If `codex` is missing, unauthenticated, or the profile doesn't exist (preflight step 2), say so. Offer the [worker fallback](#fallback-workers) when one is eligible, and `/expo:mise` either way - don't silently implement the task yourself without telling the user the delegation failed.

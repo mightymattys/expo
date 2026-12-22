@@ -2,6 +2,16 @@
 # Render a measured, human-recorded benchmark ledger. It never runs benchmark arms.
 set -u
 
+mode=arms
+if [ "${1:-}" = --workers ]; then
+  if [ "$#" -ne 2 ]; then
+    printf '%s\n' 'bench: usage: scripts/bench.sh --workers <file>' >&2
+    exit 1
+  fi
+  mode=workers
+  shift
+fi
+
 ledger=${1:-}
 if [ -n "$ledger" ]; then
   case $ledger in
@@ -20,7 +30,7 @@ fi
 
 # Validate the JSONL contract before rendering. A task can have one row for each
 # arm, but cannot repeat an arm; an incomplete task is reported without a delta.
-if ! jq -s -e '
+if [ "$mode" = arms ] && ! jq -s -e '
   all(.[];
     type == "object" and
     (.task | type == "string" and length > 0) and
@@ -53,13 +63,13 @@ price_rows=$(awk -F '|' '
   }
 ' "$prices")
 
-python3 - "$ledger" "$price_rows" "$price_asof" <<'PY'
+python3 - "$ledger" "$price_rows" "$price_asof" "$mode" <<'PY'
 import json
 import sys
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-ledger_path, price_rows, price_asof = sys.argv[1:4]
+ledger_path, price_rows, price_asof, mode = sys.argv[1:5]
 MILLION = Decimal("1000000")
 
 prices = {}
@@ -70,19 +80,177 @@ for row in price_rows.splitlines():
     except InvalidOperation:
         pass
 
-with open(ledger_path, encoding="utf-8") as source:
-    rows = [json.loads(line) for line in source if line.strip()]
-
 def rounded_money(value):
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 def money(value):
     return "~$" + str(rounded_money(value))
 
+
+def api_cost(row):
+    if row["model"] not in prices or row["orchestrator"] not in prices:
+        return None
+    return (
+        Decimal(row["worker_tokens"]) * prices[row["model"]] / MILLION
+        + Decimal(row["claude_tokens"]) * prices[row["orchestrator"]] / MILLION
+    )
+
+
+WORKERS = ("codex", "grok", "agy")
+SHAPES = ("mechanical", "standard", "complex")
+
+
+def load_worker_rows(source):
+    def unique_keys(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                raise ValueError(f"duplicate JSON key {key!r}")
+            fields[key] = value
+        return fields
+
+    def invalid_constant(value):
+        raise ValueError(f"invalid JSON constant {value}")
+
+    rows = {}
+    task_shapes = {}
+    for number, line in enumerate(source, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line, object_pairs_hook=unique_keys, parse_constant=invalid_constant)
+            if not isinstance(row, dict):
+                raise ValueError("expected an object")
+            for name in ("task", "model", "orchestrator"):
+                value = row.get(name)
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"{name} must be a non-empty string")
+                value.encode("utf-8")  # Reject escaped lone surrogates before rendering.
+            if row.get("worker") not in WORKERS or row.get("shape") not in SHAPES:
+                raise ValueError("unknown or missing worker or shape")
+            for name in ("worker_tokens", "claude_tokens", "wallclock_s", "cache_read_tokens"):
+                value = row.get(name, 0) if name == "cache_read_tokens" else row.get(name)
+                if type(value) is not int or value < 0:
+                    raise ValueError(f"{name} must be a non-negative integer")
+            if type(row.get("verified")) is not bool:
+                raise ValueError("verified must be a boolean")
+            key = row["task"], row["worker"]
+            if key in rows:
+                raise ValueError("duplicate task/worker row")
+            if task_shapes.setdefault(row["task"], row["shape"]) != row["shape"]:
+                raise ValueError("task has more than one shape")
+            rows[key] = row
+        except ValueError as error:
+            raise ValueError(f"line {number}: {error}") from error
+    if not rows:
+        raise ValueError("no worker rows")
+    return rows, task_shapes
+
+
+def long_grok(row):
+    return row["model"].startswith("grok-") and (
+        row["worker_tokens"] + row.get("cache_read_tokens", 0) >= 200_000
+    )
+
+
+def worker_money(cost, lower_bound):
+    return money(cost) + (" (lower bound)" if lower_bound else "")
+
+
+def render_workers(rows, task_shapes):
+    from html import escape
+
+    def cell(value):
+        return escape(" ".join(value.splitlines())).replace("|", "&#124;")
+
+    costs = {key: api_cost(row) for key, row in rows.items()}
+    print("# expo worker benchmark")
+    print()
+    print(f"Price table as of: {price_asof}.")
+    print()
+    print("Results are observed on this measured task set (one run per task). "
+          "Estimates use the API-list 50/50 blends on uncached input plus output.")
+    print()
+    print("| task | shape | worker | worker model | orchestrator | worker tokens | orchestration tokens | cache read tokens | ~cost | verified | wallclock |")
+    print("| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |")
+    has_lower_bound = False
+    for key, row in sorted(rows.items()):
+        cost = costs[key]
+        verified = row["verified"]
+        if cost is None:
+            cost_text = "UNPRICED (excluded)"
+        elif not verified:
+            cost_text = "failed (excluded)"
+        else:
+            lower_bound = long_grok(row)
+            has_lower_bound |= lower_bound
+            cost_text = worker_money(cost, lower_bound)
+        cache = f'{row["cache_read_tokens"]:,}' if "cache_read_tokens" in row else "—"
+        status = "yes" if verified else "failed"
+        print(f'| {cell(row["task"])} | {row["shape"]} | {row["worker"]} | {cell(row["model"])} | '
+              f'{cell(row["orchestrator"])} | {row["worker_tokens"]:,} | {row["claude_tokens"]:,} | '
+              f'{cache} | {cost_text} | {status} | {row["wallclock_s"]:,}s |')
+
+    print()
+    if has_lower_bound:
+        print("Grok costs marked (lower bound) use short-context rates. At 200,000 or more "
+              "worker plus cache-read tokens per job, a request may have incurred higher "
+              "long-context rates. See the [Grok pricing rule](../skills/receipts/references/prices.md).")
+        print()
+    print("## Shape summary")
+    print()
+    print("Cost and wallclock totals include verified, priced rows. Costs are rounded "
+          "for display after calculation.")
+    print()
+    print("| shape | worker | verified tasks | ~total cost | total wallclock |")
+    print("| --- | --- | ---: | ---: | ---: |")
+    eligible = {}
+    for shape in SHAPES:
+        tasks = [task for task, task_shape in task_shapes.items() if task_shape == shape]
+        if not tasks:
+            continue
+        eligible[shape] = []
+        for worker in WORKERS:
+            verified = [(task, worker) for task in tasks
+                        if (task, worker) in rows and rows[task, worker]["verified"]]
+            priced = [key for key in verified if costs[key] is not None]
+            total_cost = sum((costs[key] for key in priced), Decimal(0))
+            wallclock = sum(rows[key]["wallclock_s"] for key in priced)
+            cost_text = worker_money(total_cost, any(long_grok(rows[key]) for key in priced))
+            print(f"| {shape} | {worker} | {len(verified)}/{len(tasks)} | {cost_text} | {wallclock:,}s |")
+            if worker != "codex" and len(priced) == len(tasks):
+                eligible[shape].append((total_cost, worker))
+
+    print()
+    print("## Fallback eligibility")
+    print()
+    print("Codex is the default for every shape. Fallback workers need a verified, priced "
+          "row for every task of the shape and are listed by estimated total cost.")
+    print()
+    print("| shape | eligible fallback workers |")
+    print("| --- | --- |")
+    for shape, choices in eligible.items():
+        names = ", ".join(f"`{worker}`" for _, worker in sorted(choices))
+        print(f"| {shape} | {names or 'none'} |")
+
+
+if mode == "workers":
+    try:
+        with open(ledger_path, encoding="utf-8") as source:
+            worker_rows, task_shapes = load_worker_rows(source)
+    except (OSError, ValueError) as error:
+        sys.exit(f"bench: invalid worker JSONL: {error}")
+    render_workers(worker_rows, task_shapes)
+    sys.exit(0)
+
+with open(ledger_path, encoding="utf-8") as source:
+    rows = [json.loads(line) for line in source if line.strip()]
+
 def row_cost(row):
     # A model without a table row is unpriced even where its worker count is zero:
     # the input contract says the arm model itself must be priceable.
-    if row["model"] not in prices or row["orchestrator"] not in prices:
+    cost = api_cost(row)
+    if cost is None:
         return None
     # Orchestration is priced at the model that actually ran it, per row. Pricing every
     # arm at one reference orchestrator would inflate a direct arm that ran a cheaper
@@ -91,10 +259,7 @@ def row_cost(row):
     # Rounded to cents once, here. Every delta and total downstream is derived from
     # the same cent figures the table prints, so no two lines of the report can
     # disagree about the same number.
-    return rounded_money(
-        Decimal(row["worker_tokens"]) * prices[row["model"]] / MILLION
-        + Decimal(row["claude_tokens"]) * prices[row["orchestrator"]] / MILLION
-    )
+    return rounded_money(cost)
 
 rows.sort(key=lambda r: (r["task"], 0 if r["arm"] == "delegated" else 1))
 by_task = defaultdict(dict)

@@ -234,8 +234,11 @@ if skill == "fire":
     require("Under an autonomous routing policy in the user's CLAUDE.md, switch and announce" in preflight
             and "Otherwise ask whether to fall back to Codex" in preflight,
             "preflight must ask about fallback unless the user's autonomous routing policy applies")
-    require("A Codex preflight or limit failure never falls back to Grok or agy." in preflight,
-            "preflight must forbid fallback from Codex to Grok or agy")
+    require("If Codex fails preflight or a Codex run is classified `limit` after any" in preflight
+            and "offer the first eligible worker for the task's shape" in preflight
+            and "[fallback workers table](#fallback-workers) whose own preflight passes" in preflight
+            and "never falls back to grok or agy" not in " ".join(text.lower().split()),
+            "preflight must offer Codex fallback via the eligible worker table and omit the retired no-fallback rule")
     require("no fallback to codex" not in " ".join(text.lower().split()),
             "fire still contains the retired no fallback to Codex rule")
 else:
@@ -349,6 +352,93 @@ if bench_render=$(bash scripts/bench.sh bench/results.jsonl 2>&1) && \
   ok "bench/RESULTS.md matches the current reporter output"
 else
   err "bench/RESULTS.md must match the current reporter output: $bench_render"
+fi
+if workers_render_errors=$(
+  exec 2>&1
+  set -o pipefail
+  bash scripts/bench.sh --workers bench/workers.jsonl | diff -u bench/WORKERS.md -
+) && [ -s bench/WORKERS.md ]; then
+  ok "bench/WORKERS.md matches the current worker reporter output"
+else
+  err "bench/WORKERS.md must match the current worker reporter output"
+  [ -z "$workers_render_errors" ] || printf '%s\n' "$workers_render_errors"
+fi
+
+if fallback_check=$(python3 - <<'PY' 2>&1
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+
+
+def section(path, heading):
+    text = Path(path).read_text(encoding="utf-8")
+    parts = re.split(rf"^{re.escape('## ' + heading)}\n", text, flags=re.M)
+    if len(parts) != 2:
+        raise ValueError(f"{path}: expected one section headed {heading}")
+    return parts[1].split("\n## ", 1)[0]
+
+
+def fallback_rows(body, name):
+    lines = body.splitlines()
+    header = "| shape | eligible fallback workers |"
+    if lines.count(header) != 1:
+        raise ValueError(f"{name}: expected one fallback table header")
+    start = lines.index(header) + 1
+    if lines[start:start + 1] != ["| --- | --- |"]:
+        raise ValueError(f"{name}: missing fallback table separator")
+    routes = {}
+    for line in lines[start + 1:]:
+        if not line.startswith("|"):
+            break
+        match = re.fullmatch(r"\| (mechanical|standard|complex) \| (none|`(?:grok|agy)`(?:, `(?:grok|agy)`)?) \|", line)
+        if not match:
+            raise ValueError(f"{name}: invalid fallback row: {line}")
+        shape, choices = match.groups()
+        workers = re.findall(r"`([a-z]+)`", choices)
+        if shape in routes or len(workers) != len(set(workers)):
+            raise ValueError(f"{name}: duplicate fallback shape or worker: {line}")
+        routes[shape] = workers
+    if not routes:
+        raise ValueError(f"{name}: parsed zero fallback rows")
+    return routes
+
+
+try:
+    fire = section("skills/fire/SKILL.md", "Fallback workers")
+    if not re.search(r"\]\(\.\./\.\./bench/WORKERS\.md(?:#fallback-eligibility)?\)", fire):
+        raise ValueError("fire fallback table must cite bench/WORKERS.md")
+    routes = fallback_rows(fire, "fire")
+    tasks_by_shape = defaultdict(set)
+    verified = set()
+    with open("bench/workers.jsonl", encoding="utf-8") as source:
+        for line in source:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            tasks_by_shape[row["shape"]].add(row["task"])
+            if row["verified"] is True:
+                verified.add((row["shape"], row["task"], row["worker"]))
+    if not tasks_by_shape:
+        raise ValueError("bench/workers.jsonl: parsed zero measured tasks")
+    if routes.keys() != tasks_by_shape.keys():
+        raise ValueError("fire fallback table must cover each measured shape")
+    for shape, workers in routes.items():
+        for worker in workers:
+            for task in sorted(tasks_by_shape[shape]):
+                if (shape, task, worker) not in verified:
+                    raise ValueError(f"{shape}: {worker} has no verified row for {task}")
+    report = fallback_rows(section("bench/WORKERS.md", "Fallback eligibility"), "worker report")
+    if routes != report:
+        raise ValueError("fire fallback workers must match the worker report's eligibility and order")
+except (OSError, ValueError, KeyError, TypeError) as error:
+    raise SystemExit(str(error))
+print("verified")
+PY
+) && [ "$fallback_check" = verified ]; then
+  ok "fire fallback table matches the worker report and cites verified rows for every task"
+else
+  err "fire fallback evidence: ${fallback_check:-parser produced no result}"
 fi
 
 # The tier names are one vocabulary, spelled identically wherever tiers are chosen.
@@ -2759,6 +2849,72 @@ else
   err "bench.sh bare-alias fixture must be priced, not excluded (rc $rc): $bench"
 fi
 rm -rf "$FIXHOME" "$TAB_LEDGER" "$LEDGER_FIX" "$BENCH_LEDGER" "$BENCH_MUTATED" "$BENCH_MIXED" "$BENCH_INVALID" "$BENCH_RELATIVE_DIR"
+
+worker_bench_fixture() {
+  local fixture=$1 description=$2 expected_rc=$3 report rc line
+  shift 3
+  report=$(bash scripts/bench.sh --workers "$fixture" 2>&1)
+  rc=$?
+  if [ "$rc" -ne "$expected_rc" ]; then
+    err "$description (expected exit $expected_rc, got $rc): ${report%%$'\n'*}"
+    return
+  fi
+  if [ "$expected_rc" -ne 0 ] && [ "$report" != "$1" ]; then
+    err "$description (missing expected diagnostic): ${report%%$'\n'*}"
+    return
+  fi
+  for line in "$@"; do
+    if ! grep -Fxq -- "$line" <<<"$report"; then
+      err "$description (missing exact line): $line"
+      return
+    fi
+  done
+  ok "$description"
+}
+
+if worker_bench_dir=$(mktemp -d); then
+  clean="$worker_bench_dir/clean.jsonl"
+  if cat > "$clean" <<'JSONL'
+{"task":"t1","shape":"standard","worker":"grok","model":"grok-4.7-build","orchestrator":"claude-opus-5-5","worker_tokens":100000,"claude_tokens":10000,"verified":true,"wallclock_s":30}
+{"task":"t2","shape":"standard","worker":"grok","model":"grok-4.7-build","orchestrator":"claude-opus-5-5","worker_tokens":25000,"claude_tokens":3000,"verified":true,"wallclock_s":10}
+{"task":"t1","shape":"standard","worker":"agy","model":"gemini-4-hydrogen-high","orchestrator":"claude-opus-5-5","worker_tokens":100000,"claude_tokens":0,"verified":true,"wallclock_s":50}
+{"task":"t2","shape":"standard","worker":"agy","model":"gemini-4-hydrogen-high","orchestrator":"claude-opus-5-5","worker_tokens":100000,"claude_tokens":0,"verified":true,"wallclock_s":20}
+JSONL
+  then
+    worker_bench_fixture "$clean" "worker reporter renders exact fixture costs and eligibility" 0 \
+      '| t1 | standard | grok | grok-4.7-build | claude-opus-5-5 | 100,000 | 10,000 | — | ~$0.52 | yes | 30s |' \
+      '| standard | grok | 2/2 | ~$0.66 | 40s |' \
+      '| standard | `grok`, `agy` |'
+    if cat "$clean" "$clean" > "$worker_bench_dir/duplicate.jsonl"; then
+      worker_bench_fixture "$worker_bench_dir/duplicate.jsonl" "worker reporter rejects duplicate task/worker rows" 1 \
+        'bench: invalid worker JSONL: line 5: duplicate task/worker row'
+    else
+      err "could not create duplicate worker benchmark fixture"
+    fi
+    if jq -c 'if .task == "t1" and .worker == "grok" then .cache_read_tokens = 100000 else . end' \
+      "$clean" > "$worker_bench_dir/long.jsonl"; then
+      worker_bench_fixture "$worker_bench_dir/long.jsonl" "worker reporter marks Grok at the 200,000-token threshold" 0 \
+        '| t1 | standard | grok | grok-4.7-build | claude-opus-5-5 | 100,000 | 10,000 | 100,000 | ~$0.52 (lower bound) | yes | 30s |' \
+        '| standard | grok | 2/2 | ~$0.66 (lower bound) | 40s |'
+    else
+      err "could not create long-context worker benchmark fixture"
+    fi
+    if jq -c 'if .task == "t1" and .worker == "grok" then .verified = false else . end' \
+      "$clean" > "$worker_bench_dir/failed.jsonl"; then
+      worker_bench_fixture "$worker_bench_dir/failed.jsonl" "worker reporter excludes an unverified worker from fallback eligibility" 0 \
+        '| t1 | standard | grok | grok-4.7-build | claude-opus-5-5 | 100,000 | 10,000 | — | failed (excluded) | failed | 30s |' \
+        '| standard | grok | 1/2 | ~$0.14 | 10s |' \
+        '| standard | `agy` |'
+    else
+      err "could not create unverified worker benchmark fixture"
+    fi
+  else
+    err "could not create clean worker benchmark fixture"
+  fi
+  rm -rf "$worker_bench_dir"
+else
+  err "could not create worker benchmark fixture directory"
+fi
 section_ok "measurement scripts"
 
 # 3d. Account selection and worker results -----------------------------------

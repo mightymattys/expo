@@ -123,3 +123,33 @@ conservative, never less.
 Dollar figures are API-list terms, never "you paid": subscription runs have $0
 marginal cost. The `~` marks estimates derived from the published 50/50 blends, not
 an invoice.
+
+## Worker comparison
+
+On 2026-12-22, Codex, Grok and agy each ran the four [task specs](../bench/tasks).
+For each task, all three received the identical ticket, with the spec verbatim
+inside fire's ticket blocks. Each run was cold and headless on a fresh copy of
+`bench/project` committed as the base. Runs went one at a time so their
+orchestration windows never overlapped.
+
+The runs used [fire's tiers and pins](../skills/fire/SKILL.md#choosing-the-model-tier).
+Codex ran `gpt-6.2-sol` at high effort, with `gpt-6-luna` at medium for task 03.
+Grok ran `grok-4.7` at high effort, with medium for 03. agy ran
+`gemini-4-hydrogen-high`, with `gemini-4-hydrogen-medium` for 03.
+
+`worker_tokens` and `claude_tokens` come from the ledger appender's job
+measurements, including the orchestration window for each job. Both counts are
+uncached input plus output. Cache reads are recorded separately for Grok and agy.
+A row was marked verified only after the task's check commands passed on an
+independent rerun.
+
+These are small tasks with one run per worker per task. The verification results
+measure what the check commands cover. They do not rank implementation quality
+beyond those checks.
+
+The measurements are in [`bench/workers.jsonl`](../bench/workers.jsonl). To render
+[`bench/WORKERS.md`](../bench/WORKERS.md), run:
+
+```sh
+scripts/bench.sh --workers bench/workers.jsonl
+```
