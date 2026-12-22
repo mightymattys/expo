@@ -315,7 +315,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   and kept the commands inside Seatbelt. Mise installs it into `~/.gemini/config`
   with consent, and fire verifies the installed hook before using agy.
   [P0 isolation probes](plans/multi-worker.md#p0-results-so-far-2026-12-21),
-  [Unreleased changes](../CHANGELOG.md#unreleased).
+  [0.25.0 changes](../CHANGELOG.md#0250---2026-12-22).
 - **Evidence gate.** Automatic selection of Grok or agy is limited to fallback.
   Eligibility requires a verified, priced run on every benchmark task of the
   shape, with candidates ordered by estimated total cost. Codex had the lowest
@@ -323,14 +323,14 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   task, so it remains the first choice for every shape. Explicit worker selection
   is also available. [Worker benchmark](../bench/WORKERS.md),
   [P5 decision](plans/multi-worker.md#p5-results-2026-12-22),
-  [Unreleased changes](../CHANGELOG.md#unreleased).
+  [0.25.0 changes](../CHANGELOG.md#0250---2026-12-22).
 - **Fallback order.** After a Codex limit, fire tries Claude spillover before
   offering a benchmark-eligible worker. A second Codex login is deferred.
   Codex preflight failure can also trigger Grok or agy fallback. An explicit
   Grok or agy choice can fall back to Codex on preflight failure. For switches
   between Codex and Grok or agy, autonomous routing switches and announces,
   manual routing asks, and `$JOB/fallback` records the reason.
-  [Unreleased changes](../CHANGELOG.md#unreleased),
+  [0.25.0 changes](../CHANGELOG.md#0250---2026-12-22),
   [Account fallback phases](plans/account-fallback.md#phases).
 - **Token basis.** The Grok and agy ledger fixtures use uncached input plus output
   from the worker stream, on the same basis as Codex, with cache reads tracked
