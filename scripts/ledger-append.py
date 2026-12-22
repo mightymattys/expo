@@ -27,7 +27,7 @@ FINDINGS_MAX_LINES = 10000
 # Syntax only, never routing policy: `tier: sol shape=mechanical override=no` is recorded
 # as declared, because that mismatch is the misroute this field exists to count (#11).
 # Rejecting it would make a misroute indistinguishable from a missing tier record.
-WORKERS = ("codex", "grok", "agy")
+WORKERS = ("codex", "grok", "agy", "claude")
 TIER_RE = re.compile(
     r"^tier: (sol|luna|astra) shape=(mechanical|standard|complex) override=(yes|no)"
     r"(?: worker=(codex|grok|agy))?$"
@@ -60,7 +60,7 @@ def reviewer_pin():
     return pins[0]
 
 
-def measured_job(job):
+def measured_codex(job):
     with open(os.path.join(job, "job.log"), encoding="utf-8") as source:
         text = source.read()
     lines = text.splitlines(keepends=True)
@@ -212,6 +212,64 @@ def measured_stream_job(job, worker):
         workdir if isinstance(workdir, str) else None
     ), metadata
 
+def invalid_json_constant(value):
+    raise ValueError(f"{value} is not valid JSON")
+
+
+def measured_claude(job):
+    try:
+        with open(os.path.join(job, "exit"), encoding="utf-8") as source:
+            int(source.read())
+    except (OSError, ValueError):
+        return None
+
+    result = {}
+    with open(os.path.join(job, "stream.jsonl"), encoding="utf-8") as source:
+        for index, line in enumerate(source):
+            if index != 0 and not line.strip():
+                continue
+            try:
+                event = json.loads(line, parse_constant=invalid_json_constant)
+            except (ValueError, RecursionError):
+                return None
+            if not isinstance(event, dict):
+                return None
+            if index == 0:
+                if event.get("type") != "system" or event.get("subtype") != "init":
+                    return None
+                if event.get("apiKeySource") != "none":
+                    print("ledger-append: claude run not on a subscription login", file=sys.stderr)
+                    return None
+                init = event
+            result = event
+
+    if result.get("type") != "result":
+        return None
+    model = init.get("model")
+    workdir = init.get("cwd")
+    model_usage = result.get("modelUsage")
+    if (not isinstance(model, str) or not model or not isinstance(workdir, str) or not workdir
+            or not isinstance(model_usage, dict) or model not in model_usage):
+        return None
+    usage = result.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    counts = [usage.get("input_tokens"), usage.get("output_tokens")]
+    if any(type(count) is not int or count < 0 for count in counts):
+        return None
+
+    message = result.get("result")
+    if not isinstance(message, str):
+        return None
+    try:
+        with open(os.path.join(job, "result.md"), encoding="utf-8", newline="") as source:
+            if source.read().rstrip() != message.rstrip():
+                return None
+    except FileNotFoundError:
+        return None
+    return model, sum(counts), workdir
+
+
 
 def started_stamp(job):
     try:
@@ -347,20 +405,6 @@ def tier_record(job):
     return record, None
 
 
-def worker_stamp(job):
-    stamp = os.path.join(job, "worker")
-    if not os.path.lexists(stamp):
-        return "codex", None
-    try:
-        with open(stamp, encoding="utf-8") as source:
-            worker = source.read().removesuffix("\n")
-    except (OSError, UnicodeError) as error:
-        return None, str(error)
-    if worker not in WORKERS:
-        return None, "expected one line containing codex, grok or agy"
-    return worker, None
-
-
 def account_stamp(job):
     stamp = os.path.join(job, "account")
     if not os.path.lexists(stamp):
@@ -434,14 +478,22 @@ def repo_name(workdir):
 
 def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
                window_error=None):
-    log = os.path.join(job, "job.log")
     if not os.path.isdir(job):
         print(f"ledger-append: job directory not found: {job}", file=sys.stderr)
         return PER_DIR_ERROR
-    worker, worker_error = worker_stamp(job)
-    if worker_error:
-        print(f"ledger-append: worker stamp invalid: {worker_error}", file=sys.stderr)
+    worker = "codex"
+    stamp = os.path.join(job, "worker")
+    if os.path.lexists(stamp):
+        try:
+            with open(stamp, encoding="utf-8") as source:
+                worker = source.read().strip()
+        except (OSError, UnicodeError) as error:
+            print(f"ledger-append: worker stamp ignored: {error}", file=sys.stderr)
+            return PER_DIR_ERROR
+    if worker not in WORKERS:
+        print(f"ledger-append: worker stamp ignored: {worker}", file=sys.stderr)
         return SKIPPED
+    log = os.path.join(job, "stream.jsonl" if worker == "claude" else "job.log")
     verdict, classify_error = classify_stamp(job)
     if classify_error:
         print(f"ledger-append: classify stamp ignored: {classify_error}", file=sys.stderr)
@@ -453,7 +505,7 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
     measured = None
     metadata = {}
     measurement_status = SKIPPED
-    if worker != "codex":
+    if worker in ("grok", "agy"):
         stream_measurement = measured_stream_job(job, worker)
         if stream_measurement is not None:
             *measured, metadata = stream_measurement
@@ -462,7 +514,11 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
         measurement_status = PER_DIR_ERROR
     else:
         try:
-            measured = measured_job(job)
+            if worker == "claude":
+                measured = measured_claude(job)
+                metadata = {"worker": "claude"}
+            else:
+                measured = measured_codex(job)
         except Exception as error:
             print(f"ledger-append: cannot read job log: {error}", file=sys.stderr)
             measurement_status = PER_DIR_ERROR

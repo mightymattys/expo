@@ -274,7 +274,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   the user explicitly ordered, under a hard run budget - what this project rejects is
   review firing on every stop, unbounded, not review inside an ordered pipeline.)
 
-## Why there is no Claude worker route
+## Why the Claude worker is fallback-only
 
 - expo shipped `--with sonnet` and `--with opus` as keyless headless `claude -p`
   workers, then removed them on 2026-09-29. [CHANGELOG](../CHANGELOG.md)
@@ -284,9 +284,20 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   [#8](https://github.com/mightymattys/expo/issues/8)
 - The routes were re-edited at both model changes that week, maintenance for a
   feature that never ran. [CHANGELOG](../CHANGELOG.md)
-- When Codex hits its usage limit, the head chef waits for the reset or cooks the
-  task directly; a second, headless copy of the chef's own model added no capability.
+- The original decision left the head chef to wait for a Codex reset or cook the
+  task directly because a headless copy of the chef's model added no capability.
   [#8](https://github.com/mightymattys/expo/issues/8)
+- **2026-12-21.** The worker returns because a second Claude org login provides
+  quota the chef's session cannot access. It runs only after Codex exhaustion or
+  with an explicit `--worker claude`. O4 verified the sandbox against in-repo
+  writes and outside writes under `$HOME`. A re-probe showed that a repo's own
+  `.claude` settings can widen that sandbox, so the worker launches with no setting
+  sources and is ineligible for a repo whose settings carry `sandbox`, `env` or
+  `apiKeyHelper`. Ledger rows record use and the route
+  will be retired again if unused.
+  [Live account probes](plans/account-fallback.md#verified-live-on-2026-12-21)
+  [S0 results](plans/account-fallback.md#s0-results-2026-12-21)
+  [Spillover design](plans/account-fallback.md#5-s3---claude-spillover-worker-decision-d2)
 
 ## Why fire picks a GPT-6 tier by task shape
 
@@ -313,7 +324,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   [6.1](https://artificialanalysis.ai/models/gpt-6-1-sol),
   [6](https://artificialanalysis.ai/models/gpt-6-sol)). The Coding Agent Index v2.1,
   read 2026-11-17, puts Codex + GPT-6.2 Sol (xhigh) at 50 against Claude Code + Opus 5.5
-  (max) at 58, so the chef still sits above the worker it reviews on that measure
+  (max) at 58, so the chef of that date sat above the worker it reviewed on that measure
   ([AA](https://artificialanalysis.ai/agents/coding-agents)). These independent results
   cover agent/model combinations at the named efforts, not expo's task-shape routing;
   treat the shape column as provisional until `bench/` measures it
@@ -361,7 +372,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   effort only, so its banner reports what an unpinned run would actually use.
 - Astra is available only through explicit `--tier astra`; task shape never selects it
   ([fire's tier table](../skills/fire/SKILL.md#choosing-the-model-tier)). Its current
-  route, `gpt-6.2-astra`, blends at $24, 2x the Opus 5.5 orchestrator's $12
+  route, `gpt-6.2-astra`, blends at $24, 2x the Opus 5.6 orchestrator's $12
   ([Astra pricing](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
   [Opus pricing](https://platform.claude.com/docs/en/about-claude/pricing)), so auto-selecting Astra
   would pay a per-token premium to delegate work the chef could do itself - a sharper
@@ -399,7 +410,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   line, never guess.
 - This makes the run's cost fully measured on both sides - a real API-list dollar split
   (worker tokens x worker blend vs orchestration tokens x Fable blend, Fable being the
-  conservative reference rather than the Opus 5.5 chef's own cheaper rate) - rather than a
+  conservative reference rather than the Opus 5.6 chef's own cheaper rate) - rather than a
   worker figure next to a cited counterfactual. The vs-Claude-only "10-20x" claim stays
   a citation, because that counterfactual genuinely isn't run per-fire.
 

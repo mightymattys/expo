@@ -7,6 +7,8 @@ description: Cross-model code review - Codex reviews the diff read-only, then Cl
 
 A reviewer from a different training lineage doesn't share your blind spots - cross-model review reliably catches edge-case bugs that self-review misses. But raw Codex findings over-flag, so nothing reaches the user unvalidated: the deliverable of a taste is the CONFIRMED set, written to disk where a refire can pick it up.
 
+Taste runs only on Codex, so its review of a Claude-implemented change is cross-lineage.
+
 If `codex` is missing or `~/.codex/expo.config.toml` doesn't exist, stop and offer `/expo:mise` (Codex silently ignores a missing profile - check with `test -f`, don't rely on an error).
 
 ## 1. Scope the diff

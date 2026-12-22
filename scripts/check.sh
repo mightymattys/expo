@@ -249,8 +249,8 @@ else:
         state = section("Run state - the ticket on the rail")
         templates = re.findall(r"^```\n(task: .*?)^```[ \t]*$", state, re.M | re.S)
         require(len(templates) == 1, "expected one fenced state.md template")
-        require("worker: <codex | grok | agy>" in templates[0].splitlines(),
-                "the state.md template must contain worker: <codex | grok | agy>")
+        require("worker: <codex | grok | agy | claude:label>" in templates[0].splitlines(),
+                "the state.md template must contain worker: <codex | grok | agy | claude:label>")
     elif skill == "refire":
         require("read state.md's `tier:` and `worker:` lines" in " ".join(choice.split()),
                 "must read worker: from serve's state.md")
@@ -531,6 +531,47 @@ else
   elif [ "$fail" -eq "$invocation_mark" ]; then
     ok "every documented codex exec invocation pins its model and records its exit code"
   fi
+fi
+
+# Plan invariant 4: check the whole launch, including the argument that actually
+# reaches the shell. A required flag beside a second, unsafe value is not a pin.
+claude_invocations=$(python3 - <<'PY' 2>&1
+from pathlib import Path
+import re
+
+invocation = re.compile(r"\bclaude[ \t]+-p(?=[ \t\x60]|$)")
+expected = re.compile(
+    r'env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR="<config_dir>" claude -p '
+    r'--model <model> --setting-sources "" --permission-mode dontAsk '
+    r'--allowedTools "Edit\(\./\*\*\)" '
+    + re.escape(
+        """--settings '{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}' """
+        '--output-format stream-json --verbose '
+        '< "$JOB/ticket.md" > "$JOB/stream.jsonl" 2> "$JOB/job.log"; echo $? > "$JOB/exit"'
+    )
+)
+found = set()
+for path in sorted(Path("skills").rglob("*.md")):
+    source = path.read_text(encoding="utf-8")
+    for line in re.sub(r"[ \t]*\\\n[ \t]*", " ", source).splitlines():
+        if not invocation.search(line):
+            continue
+        found.add(path)
+        if not expected.fullmatch(line.strip().strip(chr(96))):
+            raise SystemExit(f"{path}: unsafe or incomplete Claude worker invocation")
+if not found:
+    raise SystemExit("scan found zero Claude worker invocations")
+missing = {Path("skills/fire/SKILL.md"), Path("skills/mise/SKILL.md")} - found
+if missing:
+    raise SystemExit("missing Claude worker invocation in " + ", ".join(map(str, sorted(missing))))
+print("verified Claude worker invocations")
+PY
+)
+claude_scan_rc=$?
+if [ "$claude_scan_rc" -eq 0 ] && [ "$claude_invocations" = "verified Claude worker invocations" ]; then
+  ok "every documented Claude worker invocation pins confinement and records its exit code"
+else
+  err "Claude worker invocation invariant failed (rc $claude_scan_rc): $claude_invocations"
 fi
 
 # The shipped profile keeps delegated requests in the short-context band by pinning the
@@ -1583,6 +1624,35 @@ PY
   esac
 }
 
+# Plan invariant 7: use the real, sanitized S0 capture for the positive case and
+# make each negative case from that same measurable job.
+stage_claude_job() {
+  local job=$1 scenario=$2 stream=scripts/fixtures/accounts/claude/ok.jsonl
+  mkdir "$job" && fixture_nonempty "$stream" && cp "$stream" "$job/stream.jsonl" &&
+    printf 'claude\n' > "$job/worker" && printf 'fixture-claude\n' > "$job/account" || return 1
+  (set -o pipefail; tail -n 1 "$stream" |
+    jq -er 'select(.type == "result") | .result | strings' > "$job/result.md") || return 1
+  case "$scenario" in
+    missing-exit) ;;
+    invalid-exit) printf 'invalid\n' > "$job/exit" ;;
+    *) printf '0\n' > "$job/exit" ;;
+  esac || return 1
+  case "$scenario" in
+    valid|missing-exit|invalid-exit) ;;
+    result-not-last) printf '%s\n' '{"type":"assistant"}' >> "$job/stream.jsonl" ;;
+    result-mismatch) printf 'different result\n' > "$job/result.md" ;;
+    api-key)
+      jq -c 'if .type == "system" and .subtype == "init" then .apiKeySource = "user" else . end' \
+        "$stream" > "$job/stream.jsonl"
+      ;;
+    unparsable)
+      { head -n 1 "$stream" && printf '%s\n' '{broken' && tail -n +2 "$stream"; } > "$job/stream.jsonl"
+      ;;
+    unknown-worker) printf 'other\n' > "$job/worker" ;;
+    *) return 1 ;;
+  esac
+}
+
 for worker in grok agy; do
   scenarios=(clean terminal-not-last terminal-error missing-result wrong-result invalid-json bad-worker)
   if [ "$worker" = grok ]; then
@@ -1614,7 +1684,7 @@ for worker in grok agy; do
     else
       warning=
       case "$scenario" in
-        bad-worker) warning='worker stamp invalid:' ;;
+        bad-worker) warning='worker stamp ignored: gemini' ;;
         soft-deny) warning='agy job not ledgered: soft deny' ;;
         bypass-done) warning='agy job not ledgered: BypassSandbox step reached DONE' ;;
       esac
@@ -1653,6 +1723,47 @@ PY
 else
   err "ledger-append.py tier worker suffix: $detail"
 fi
+
+for scenario in valid result-not-last result-mismatch api-key unparsable unknown-worker missing-exit invalid-exit; do
+  job="$LEDGER_FIX/claude-$scenario"
+  golden=scripts/fixtures/ledger-claude.golden
+  if ! stage_claude_job "$job" "$scenario" ||
+    { [ "$scenario" = valid ] && ! fixture_nonempty "$golden"; }; then
+    err "ledger-append.py Claude $scenario fixture could not be staged"
+    continue
+  fi
+  python3 scripts/ledger-append.py --job "$job" --skill fire --ledger "$job/ledger.jsonl" \
+    > "$job/stdout" 2> "$job/stderr"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    err "ledger-append.py Claude $scenario fixture failed to run (rc $rc)"
+  elif [ "$scenario" = valid ]; then
+    if cmp -s "$job/stdout" "$job/ledger.jsonl" && cmp -s "$job/.ledgered" "$job/ledger.jsonl" &&
+      sed -E 's/"ts":"[^"]+"/"ts":"<ts>"/' "$job/ledger.jsonl" | diff -q "$golden" - >/dev/null; then
+      ok "ledger-append.py writes the exact Claude spillover golden row"
+    else
+      err "ledger-append.py Claude spillover differs from its golden row"
+    fi
+    if tab=$(bash scripts/tab.sh "$job/ledger.jsonl") &&
+      jq -e '.jobs == 1 and .worker_tokens == 1579' <<< "$tab" >/dev/null; then
+      ok "tab.sh counts the Claude spillover row"
+    else
+      err "tab.sh cannot render the Claude spillover row: $tab"
+    fi
+  else
+    warning=
+    case "$scenario" in
+      api-key) warning='ledger-append: claude run not on a subscription login' ;;
+      unknown-worker) warning='ledger-append: worker stamp ignored: other' ;;
+    esac
+    if [ ! -e "$job/ledger.jsonl" ] && [ ! -e "$job/.ledgered" ] &&
+      [ ! -s "$job/stdout" ] && [ "$(cat "$job/stderr")" = "$warning" ]; then
+      ok "ledger-append.py rejects Claude $scenario with its expected diagnostics"
+    else
+      err "ledger-append.py Claude $scenario must write no row and match its warning contract"
+    fi
+  fi
+done
 
 stage_limit_job() { # job-dir fixture-name scenario
   local job=$1 base="scripts/fixtures/$2" fixtures=scripts/fixtures

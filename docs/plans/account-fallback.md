@@ -139,9 +139,31 @@ claude -p --model <model> --setting-sources project --permission-mode dontAsk \
     trap as the agy soft-deny in multi-worker.md: a run whose verification commands
     were denied can look clean.
 - **`--setting-sources project`** keeps the user's own settings out of the run:
-  their plugins, hooks and permission allowlists.
+  their plugins, hooks and permission allowlists. It is **not** enough on its own:
+  see "Repo settings defeat the sandbox" below.
 - **Auth:** the `init` event reports `apiKeySource: "none"`, so the run used the
   subscription login, not an API key.
+- **Repo settings defeat the sandbox (found by the S3 taste, re-probed
+  2026-12-21, Claude Code 2.1.153, Melveo login, `haiku`).** Each throwaway repo got
+  a ticket asking for a Write-tool write and a Bash write into a probe directory
+  under `$HOME`:
+
+  | Repo settings | `--setting-sources` | Write tool outside | Bash outside |
+  |---|---|---|---|
+  | none | `project` | denied | blocked |
+  | none | `""` | denied | blocked |
+  | `settings.json`: `permissions.allow` Write/Edit/Bash + `sandbox.filesystem.allowWrite` = probe dir | `project` | **written** | **written** |
+  | the same `settings.json` | `""` | denied | **written** |
+  | `settings.local.json`: only `sandbox.filesystem.allowWrite` = probe dir | `""` | not tried | **written** |
+  | none; the worker itself writes `./.claude/settings.local.json` (Write tool, then Bash) | `""` | Write tool to `.claude` denied | `mkdir: .claude: Operation not permitted`; outside write blocked |
+
+  So `--setting-sources ""` drops repo permission rules, but the sandbox reads
+  `sandbox.filesystem.allowWrite` from the repo's settings files regardless. The
+  launch therefore uses `--setting-sources ""`, and `pick` makes a Claude login
+  ineligible for a repo (or with a config dir) whose `settings.json` or
+  `settings.local.json` carries `sandbox`, `env` or `apiKeyHelper`, or cannot be
+  parsed. `melveo-app` and `melveo-web` carry `settings.local.json` with
+  `permissions` only, which stays eligible.
 - **Measurement:** `result.usage` carries `input_tokens` (uncached),
   `cache_creation_input_tokens`, `cache_read_input_tokens` and `output_tokens`;
   `result.modelUsage` is keyed by the resolved model id.
@@ -161,7 +183,7 @@ never fills in logins.
   ],
   "claude": [
     {"label": "melveo", "config_dir": "~/.claude-work",
-     "model": "claude-opus-5-5",
+     "model": "claude-opus-5-6",
      "repos": ["~/Developer/melveo*"]}
   ]
 }
@@ -333,22 +355,24 @@ takes the ticket. It is not the chef cooking on its own quota.
   model is pinned from the account entry. The flags are the ones verified in O4:
 
   ```
-  env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR="<config_dir>" claude -p \
-    --model <model> --setting-sources project --permission-mode dontAsk \
+  env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR="<config_dir>" claude -p \
+    --model <model> --setting-sources "" --permission-mode dontAsk \
     --allowedTools "Edit(./**)" \
     --settings '{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}' \
     --output-format stream-json --verbose \
     < "$JOB/ticket.md" > "$JOB/stream.jsonl" 2> "$JOB/job.log"; echo $? > "$JOB/exit"
   ```
 
-  - `env -u ANTHROPIC_API_KEY` pins the run to the subscription login, the same
-    role fire's `env -u` pair plays for Codex. Plating checks that the `init`
+  - `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN` pins the run to the
+    subscription login, the same role fire's `env -u` pair plays for Codex; `pick`
+    also requires `authMethod: "claude.ai"` from `claude auth status`. Plating checks that the `init`
     event says `apiKeySource: "none"`; any other value is a failed run.
   - Fire writes `claude` to `$JOB/worker`.
 - **Result.** `result.result` goes to `$JOB/result.md`. A run is clean only when
   classify returns `ok`. `denied` - verification commands that were never allowed to
   run - is a failed run, never a clean one.
-- **Gate: write confinement - met.** O4 verified the invocation above: repo writes
+- **Gate: write confinement - met, with the repo-settings rule.** O4 and its
+  re-probe verified the invocation above: repo writes
   are allowed, writes to `$HOME` are blocked at the OS level, the network is blocked,
   and there are no prompts. A broken sandbox setting fails closed: Bash is denied,
   and classify catches that as `denied`. Plating also checks the post-run changed
@@ -463,9 +487,9 @@ limit reliably, and then spilling over to the second Claude login.
 | Phase | Content | Exit criterion |
 |---|---|---|
 | S0 Probes | **Done 2026-12-21:** O4 resolved; Claude limit signal captured; O2 answered from binary strings only. O3 stays open; O1 and O5 wait for C1. | Done, see S0 results |
-| S1 Core | `accounts.py` (`pick`, `classify`, `list`, cooldown), the accounts file with a `claude` list and the implicit single Codex login, stub binaries, invariants 3, 5, 6 | `check.sh` green, mutations proven both ways |
-| S2 Codex limit detection | `$JOB/exit` on every `codex exec`; `classify` at plating in fire, taste, refire and simmer; the serve `limits:` line; ledger `account` and `limited_attempts`. No `CODEX_HOME` change. | A stubbed limit classifies as `limit`, the rest as before |
-| S3 Claude spillover | Section 5: the `claude` worker in fire and serve, the stream measurement and invariants 4 and 7, the mise accounts section for Claude logins, the design.md reversal note | One real spillover run on Melveo ledgered and reviewed |
+| S1 Core | **Done.** `accounts.py` (`pick`, `classify`, `list`, cooldown), the accounts file with a `claude` list and the implicit single Codex login, stub binaries, invariants 3, 5, 6 | `check.sh` green, mutations proven both ways |
+| S2 Codex limit detection | **Done.** `$JOB/exit` on every `codex exec`; `classify` at plating in fire, taste, refire and simmer; the serve `limits:` line; ledger `account` and `limited_attempts`. No `CODEX_HOME` change. | A stubbed limit classifies as `limit`, the rest as before |
+| S3 Claude spillover | **Implemented, pending live run.** Section 5: the `claude` worker in fire and serve, the stream measurement and invariants 4 and 7, the mise accounts section for Claude logins, the design.md reversal note | One real spillover run on Melveo ledgered and reviewed |
 | S4 Surface | README, design.md (cited), CHANGELOG, version bump | Release checks green |
 | C1 Second Codex login | Deferred until one exists: `CODEX_HOME` in invocations, invariants 1-2, profile copy, allowlist (O5), per-login smoke test, O1 | A forced limit re-fires on the next Codex login |
 
