@@ -140,19 +140,49 @@ def record_limit(path, label, resets_at):
 
 def login_status(worker, directory):
     command, env_name = STATUS[worker]
+    env = {**os.environ, env_name: str(directory)}
+    if worker == "claude":
+        env.pop("ANTHROPIC_API_KEY", None)
+        env.pop("ANTHROPIC_AUTH_TOKEN", None)
     return subprocess.run(
-        command, env={**os.environ, env_name: str(directory)}, capture_output=True,
+        command, env=env, capture_output=True,
         encoding="utf-8", errors="replace", timeout=30,
     )
 
 
-def claude_logged_in(stdout):
+def claude_status(stdout):
     try:
         data = parse_json(stdout)
     except (ValueError, RecursionError):
         return None
     if isinstance(data, dict) and type(data.get("loggedIn")) is bool:
-        return data["loggedIn"]
+        return data
+    return None
+
+
+def claude_logged_in(stdout):
+    status = claude_status(stdout)
+    return status["loggedIn"] if status is not None else None
+
+
+def claude_settings_issue(directory):
+    for name in ("settings.json", "settings.local.json"):
+        path = directory / name
+        try:
+            try:
+                contents = path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                if path.is_symlink():
+                    raise
+                continue
+            settings = parse_json(contents)
+            if not isinstance(settings, dict):
+                raise ValueError("expected an object")
+        except (OSError, ValueError, RecursionError):
+            return f"{path}: cannot parse settings"
+        for key in ("sandbox", "env", "apiKeyHelper"):
+            if key in settings:
+                return f"{path}: {key}"
     return None
 
 
@@ -167,6 +197,11 @@ def ineligibility(worker, entry, directory, repo, resets_at, now):
         return f"directory does not exist: {directory}"
     if worker == "codex" and not (directory / "expo.config.toml").is_file():
         return f"missing profile: {directory / 'expo.config.toml'}"
+    if worker == "claude":
+        for scope, settings_dir in (("repo", Path(repo) / ".claude"), ("login", directory)):
+            issue = claude_settings_issue(settings_dir)
+            if issue is not None:
+                return f"{scope} settings can widen the worker sandbox: {issue}"
     command = " ".join(STATUS[worker][0])
     try:
         status = login_status(worker, directory)
@@ -177,11 +212,14 @@ def ineligibility(worker, entry, directory, repo, resets_at, now):
     if status.returncode != 0:
         return f"{command} exited {status.returncode}"
     if worker == "claude":
-        logged_in = claude_logged_in(status.stdout)
-        if logged_in is None:
+        auth = claude_status(status.stdout)
+        if auth is None:
             return f"{command} did not report a boolean loggedIn"
-        if not logged_in:
+        if not auth["loggedIn"]:
             return f"{command} reports loggedIn false"
+        auth_method = auth.get("authMethod")
+        if auth_method != "claude.ai":
+            return f"not a subscription login (authMethod {auth_method})"
     return None
 
 

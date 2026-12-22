@@ -8,8 +8,13 @@ esac
 if [ -n "${STUB_AUTH_MISSING:-}" ] && [ "$CLAUDE_CONFIG_DIR" = "$STUB_AUTH_MISSING" ]; then
   STUB_AUTH_STATUS=missing
 fi
+# Like the real CLI, an inherited API key or auth token outranks the subscription login.
+if [ -n "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}" ]; then
+  STUB_AUTH_STATUS=api-key
+fi
 case "${STUB_AUTH_STATUS:-ok}" in
   ok) printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","orgName":"Fixture Organization","subscriptionType":"max"}' ;;
+  api-key) printf '%s\n' '{"loggedIn":true,"authMethod":"api_key"}' ;;
   missing) printf '%s\n' '{"loggedIn":false}' ;;
   missing-nonzero) printf '%s\n' '{"loggedIn":false}'; exit 1 ;;
   invalid) printf '%s\n' '{"loggedIn":"true"}' ;;

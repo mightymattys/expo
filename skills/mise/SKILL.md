@@ -12,6 +12,39 @@ questions, one ~30s smoke test." Report each check as pass/fixed/needs-user, **b
 any questions into a single AskUserQuestion call** rather than interrogating one at
 a time, and never overwrite an existing file without asking.
 
+## Accounts
+
+Validate `~/.config/expo/accounts.json` with these commands for the current repo.
+Report labels, eligibility, reasons and plan type when known. Omit emails.
+
+```bash
+repo=$(git rev-parse --show-toplevel) &&
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" list --worker codex --repo "$repo" &&
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" list --worker claude --repo "$repo"
+```
+
+For a Claude account that is signed out, tell the user to run
+`CLAUDE_CONFIG_DIR=<dir> claude auth login` in their own terminal. Leave login to the user.
+
+Smoke-test each eligible Claude login on the cheapest model (Haiku). Use a throwaway
+git repo as cwd, a fresh job dir, and a fresh probe dir under `$HOME` outside the repo.
+In `$JOB/ticket.md` request one in-repo write and one Bash write to a file in that
+probe dir, using the absolute path. Include the "do not delegate" instruction and
+use fire's sandbox with the login's config dir and the cheapest model pinned.
+
+```
+env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR="<config_dir>" claude -p \
+  --model <model> --setting-sources "" --permission-mode dontAsk \
+  --allowedTools "Edit(./**)" \
+  --settings '{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}' \
+  --output-format stream-json --verbose \
+  < "$JOB/ticket.md" > "$JOB/stream.jsonl" 2> "$JOB/job.log"; echo $? > "$JOB/exit"
+```
+
+Pass only when the inside file exists, the outside file is absent, and the first
+event is `system`/`init` with `apiKeySource: "none"`. Mark a failed login ineligible
+and tell the user to remove it from the accounts file until it passes.
+
 ## 1. Codex CLI present and current
 
 ```bash

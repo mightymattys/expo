@@ -335,6 +335,52 @@ def pick_cases(base):
     case.select("--after", "work", worker="claude", rc=3,
                 stderr=f"work: already tried\nbackup: directory does not exist: {backup}\n")
 
+    case = Case(base, "claude-pick-api-key")
+    (case.home / "work").mkdir()
+    case.accounts.write_text(json.dumps({
+        "claude": [{"label": "work", "config_dir": "~/work", "model": "sonnet"}],
+    }))
+    case.env["STUB_AUTH_STATUS"] = "api-key"
+    case.select(worker="claude", rc=3,
+                stderr="work: not a subscription login (authMethod api_key)\n")
+
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        case = Case(base, f"claude-pick-inherited-{name}")
+        work = case.home / "work"
+        work.mkdir()
+        case.accounts.write_text(json.dumps({
+            "claude": [{"label": "work", "config_dir": "~/work", "model": "sonnet"}],
+        }))
+        case.env[name] = "fixture-not-a-key"
+        case.select(worker="claude", stdout=f"work\t{work}\tsonnet\n")
+
+    settings_cases = {
+        "sandbox": ('{"sandbox":{}}', "sandbox"),
+        "env": ('{"env":{}}', "env"),
+        "apiKeyHelper": ('{"apiKeyHelper":null}', "apiKeyHelper"),
+        "unparsable": ("{", "cannot parse settings"),
+        "permissions": ('{"permissions":{"allow":["Write","Edit","Bash"]}}', None),
+    }
+    for scope in ("repo", "login"):
+        for filename in ("settings.local.json", "settings.json"):
+            for name, (contents, issue) in settings_cases.items():
+                case = Case(base, f"claude-pick-{scope}-{filename}-{name}")
+                work = case.home / "work"
+                work.mkdir()
+                case.accounts.write_text(json.dumps({
+                    "claude": [{"label": "work", "config_dir": "~/work", "model": "sonnet"}],
+                }))
+                settings_dir = case.repo / ".claude" if scope == "repo" else work
+                settings_dir.mkdir(exist_ok=True)
+                path = settings_dir / filename
+                path.write_text(contents, encoding="utf-8")
+                if issue is None:
+                    case.select(worker="claude", stdout=f"work\t{work}\tsonnet\n")
+                else:
+                    case.select(worker="claude", rc=3, stderr=(
+                        f"work: {scope} settings can widen the worker sandbox: {path}: {issue}\n"
+                    ))
+
 
 def pattern_cases(base):
     actual = sorted(path.stem for path in (FIXTURES / "patterns").glob("*.log"))

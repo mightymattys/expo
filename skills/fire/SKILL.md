@@ -36,9 +36,9 @@ First run the same session-scratchpad sweep that plating runs (step 6 below), to
 heal jobs whose serve ended before its final sweep.
 
 1. **Git repo with at least one commit** - `git rev-parse HEAD` succeeds. Codex refuses non-repos by default, and diff review needs a baseline. If not: tell the user to `git init` / make an initial commit first.
-2. **Profile exists** - `test -f ~/.codex/expo.config.toml`. This check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). If missing: stop and offer `/expo:mise`.
+2. **Worker** - strip an explicit `--worker claude` from the task and select a login as described under "Claude worker" below. Otherwise use Codex and check `test -f ~/.codex/expo.config.toml`. This check is load-bearing: Codex **silently ignores a missing profile** (exit 0, runs under the user's own defaults - possibly no sandbox at all). If missing: stop and offer `/expo:mise`.
 3. **Job directory** - mint one per fire: `JOB=$(mktemp -d "$SCRATCHPAD/fire-<label>-XXXXXX")` (`$SCRATCHPAD` = your session scratchpad directory; substitute its absolute path); a short descriptive label is welcome. The `fire-` prefix is not optional: the sweep reads the stage from it, and a job dir without it never reaches the running tab. Then stamp its start: `date -u +%Y-%m-%dT%H:%M:%SZ > "$JOB/started"` and its repo from the same repo-root cwd: `git rev-parse --path-format=absolute --git-common-dir > "$JOB/git-common-dir"` - the ledger's `claude_tokens` window opens here. Never share ticket/result/log paths between jobs - fixed paths let concurrent or sequential runs clobber each other and serve a stale result as a fresh success.
-4. **Snapshot the tree** - if `git status --porcelain` is non-empty, warn the user their uncommitted changes will share the tree with Codex's edits (suggest committing/stashing first), and either way save the baseline: `git diff > "$JOB/pre-fire.patch"; git status --short > "$JOB/pre-fire.status"`. At plating you review Codex's delta against this baseline, not the raw diff.
+4. **Snapshot the tree** - if `git status --porcelain` is non-empty, warn the user their uncommitted changes will share the tree with the worker's edits (suggest committing/stashing first). Either way save the baseline: `git diff --binary > "$JOB/pre-fire.patch"; git status --short > "$JOB/pre-fire.status"`. Also capture `git diff --cached --binary` and hashes of pre-existing untracked files for the limit comparison. Review the worker's delta against this baseline.
 
 ## Writing the ticket
 
@@ -77,6 +77,8 @@ only after this shape choice; astra remains override-only.
 | `luna` | `gpt-6-luna` | medium | mechanical bulk above the delegation floor - renames, boilerplate, docs, formatting sweeps; one file or a few lines cooks directly |
 | `astra` | `gpt-6.2-astra` | high | override-only, never chosen by task shape: long, messy, multi-step work with error recovery when explicitly requested |
 
+Task shape never selects the Claude worker.
+
 Override: `--tier sol|luna|astra` in the arguments (strip it from the task text); an
 explicit tier wins over the shape heuristic. Never enable an `ultra` reasoning level
 on a delegated background run when the chosen model offers it - it multiplies token
@@ -113,6 +115,45 @@ Notes on the invocation:
 
 **Then tell the user, in one or two lines:** what was delegated and to which model and tier (the one you pinned on the invocation, e.g. `gpt-6.2-sol`; don't assert a model you didn't set), that it typically takes 5–20+ minutes at high reasoning effort, a paste-ready `tail -f "$JOB/job.log"` (absolute path) to watch it cook - warning that stray MCP transport noise early in the log is usually harmless, not the run failing - the ticket at `$JOB/ticket.md` for what was ordered, and that they can cancel anytime. Offer progress ticks (below) as a clause they can opt into by replying, not a blocking question.
 
+### Claude worker
+
+For direct selection or spillover, run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" pick --worker claude --repo "$(git rev-parse --show-toplevel)"`.
+Exit 0 gives the tab-separated label, config dir and model. Report exit 3 with
+the eligibility reasons (or that no Claude logins are configured), and report
+other errors without launching. For a direct run announce the task, label and
+model before launch. Keep the ticket's `<action_safety>` "do not delegate" line.
+Stamp `printf '%s\n' claude > "$JOB/worker"` and
+`printf '%s\n' "$label" > "$JOB/account"`.
+
+```
+Bash (run_in_background: true), cwd = repo root:
+env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR="<config_dir>" claude -p \
+  --model <model> --setting-sources "" --permission-mode dontAsk \
+  --allowedTools "Edit(./**)" \
+  --settings '{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false}}' \
+  --output-format stream-json --verbose \
+  < "$JOB/ticket.md" > "$JOB/stream.jsonl" 2> "$JOB/job.log"; echo $? > "$JOB/exit"
+```
+
+Use the literal account values with shell-safe quoting. For progress read
+`$JOB/stream.jsonl`. On completion always run
+`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" classify --job "$JOB" > "$JOB/classify"`.
+Require the first line of the stream to be a `system`/`init` event with
+`apiKeySource: "none"`; otherwise fail the run. Extract the result with
+`tail -n 1 "$JOB/stream.jsonl" | jq -eRr 'fromjson | select(.type == "result") | .result | strings'`.
+Stage the output in a temporary file and move it to `$JOB/result.md` only if
+extraction succeeds. A run is clean only with `ok`, the subscription init, and a
+non-empty result. For `denied`, show the terminal `permission_denials` and report
+that worker verification never ran. For `limit`, record the attempt and any
+`resets_at=`, sweep the ledger, and repeat `pick --worker claude` with one
+`--after` per Claude label tried in this stage, announcing and launching the
+next login with the continuation handoff below and the original baseline, and
+reporting the limit only when pick exits 3.
+For `auth`, name the login and ask the user to run
+`CLAUDE_CONFIG_DIR=<dir> claude auth login` in their terminal. For other failures,
+show the diagnostic and log tail. A clean run proceeds through steps 2–6 below.
+
 ## While it cooks
 
 Do NOT poll - polling loops against a running Codex job are the documented way to incinerate quota while producing nothing. Work on something else or end your turn; the backgrounded job re-invokes you when it exits. If you must watch for a condition, arm a single Monitor with an until-loop on `$JOB/job.log` matching terminal states (completion AND error signatures like `ERROR:`, `stream disconnected`), not a poll loop.
@@ -123,22 +164,24 @@ A long run need not be a silent one. If the user opted into progress ticks (or s
 
 ## Plating - when the job exits
 
-1. **Check the outcome before trusting the plate.** If `$JOB/exit` is missing or non-zero, or `$JOB/result.md` is missing or empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" classify --job "$JOB" > "$JOB/classify"` and act on its first line. Read the login label from `$JOB/account` (absent means `default`). Never present a missing result as a clean outcome. (MCP transport errors near the top of the log are usually harmless noise from the user's Codex-side MCP servers - the real signal is the last lines.)
-   - `limit`: Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" pick --worker codex --repo "$(git rev-parse --show-toplevel)" --after default`, passing one `--after` per label already tried in this stage. On exit 3, name the limited login, report pick's reasons and the reset time if classify printed `resets_at=`, and offer two options: wait for the reset or have the chef cook it. If pick returns a login, say a second login is not yet supported and report as for exit 3. If pick errors, report that diagnostic with the limit. Never re-fire on the same login. Use the current skill's plating ledger command for the limited job and surface any ledger warnings.
+1. **Check the outcome before trusting the plate.** For a Claude job follow "Claude worker" above. For Codex, if `$JOB/exit` is missing or non-zero, or `$JOB/result.md` is missing or empty, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" classify --job "$JOB" > "$JOB/classify"` and act on its first line. Read the login label from `$JOB/account` (absent means `default`). Never present a missing result as a clean outcome. (MCP transport errors near the top of the log are usually harmless noise from the user's Codex-side MCP servers - the real signal is the last lines.)
+   - `limit`: Ledger the attempt using the current skill's plating command and surface all ledger warnings. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" pick --worker codex --repo "$(git rev-parse --show-toplevel)" --after default`, passing one `--after` per label already tried in this stage. On exit 3 from Codex pick in fire (including serve's fire stage), try the Claude pick above. On success, compare the tree to the limited job's pre-fire baseline and announce exactly one line: `Codex login "default" hit its usage limit; spilling over to Claude login "<label>" (<model>)`, appending ` (continuation: N files changed)` if files changed. Launch in a fresh job dir with the same ticket. For a continuation append a `<prior_run>` block listing the changed files, stating that the prior run stopped on a usage limit and was not reviewed, and asking the worker to verify the partial work and finish. Keep a copy of the limited log as `$JOB/job.limit.log` in the old dir and use the original baseline to review the combined delta. Never automatically revert partial changes.
+   - If no spillover is available, name the limited login, both picks' eligibility reasons when attempted, and the reset time if classify printed `resets_at=`. Offer to wait for reset or have the chef cook it. Report pick errors with the limit, and a returned second Codex login as unsupported. Never re-fire a limited attempt on the same login.
    - `auth`: Quote the matching line from the last 20 lines of `$JOB/job.log` verbatim (an HTTP 401 status, `401 Unauthorized`, or `Not logged in`). Name the login and ask the user to run `codex login` in their own terminal. Keep the same login.
    - `fail` (or any other verdict on a failed run): Show the log tail verbatim and offer one rerun or taking over yourself.
-2. Glance at the log's opening banner: its `sandbox:` line is ground truth for what actually ran. If it isn't `workspace-write`, say so.
-3. Read `$JOB/result.md`, then compare the post-baseline changed file set (`git status`/`git diff` minus `$JOB/pre-fire.*`) to the ticket's `<files>` Touch list. Outside-list paths are unresolved until classified: paths confirmed as another session's concurrent edits must be named with the warning `concurrent edit detected - these changes are NOT part of this run's review` and excluded from the worker-attributed delta, while paths that are the worker's own out-of-scope changes must be reverted or explicitly flagged to the user before the run can be accepted. This is a path-level check: it cannot catch a concurrent session editing a file that *is* on the Touch list - those edits merge into the same file's diff and only the line-by-line read in step 4 will separate them, so treat a Touch-listed file that changed more than the ticket asked as suspect too. Then review Codex's actual delta against `$JOB/pre-fire.patch` - don't attribute the user's own WIP to Codex.
+2. For Codex, glance at the log's opening banner: its `sandbox:` line is ground truth for what actually ran. If it isn't `workspace-write`, say so. For Claude, check the launch against the sandbox invocation above and review the stream for denials.
+3. Read `$JOB/result.md`, then compare the post-baseline changed file set (`git status`/`git diff` minus `$JOB/pre-fire.*`) to the ticket's `<files>` Touch list. Outside-list paths are unresolved until classified: paths confirmed as another session's concurrent edits must be named with the warning `concurrent edit detected - these changes are NOT part of this run's review` and excluded from the worker-attributed delta, while paths that are the worker's own out-of-scope changes must be reverted or explicitly flagged to the user before the run can be accepted. This is a path-level check: it cannot catch a concurrent session editing a file that *is* on the Touch list - those edits merge into the same file's diff and only the line-by-line read in step 4 will separate them, so treat a Touch-listed file that changed more than the ticket asked as suspect too. Review the worker's delta against the original pre-fire baseline to exclude the user's pre-existing edits.
 4. Before reading the diff line by line, save the delta isolated against `$JOB/pre-fire.patch` as `$JOB/post-fire.patch`, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/diffscan.py" "$JOB/post-fire.patch"` and read its output first. Then review the diff carefully, line by line. Codex is a competent implementer that makes wrong assumptions without checking - that is exactly the failure mode you're here to catch.
 5. Run the `<verification>` commands yourself. Codex's claims are not evidence; command output is.
 6. Then either:
    - Accept - summarize what shipped and what you verified, plus the token usage
      from the log's closing summary when the log carries one (the `tokens used`
-     block near the end of job.log when present) - quota spend is otherwise
+     block near the end of job.log when present, or input plus output tokens in
+     the Claude result event) - quota spend is otherwise
      invisible to the user. Then add the job
      to the running tab with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/ledger-append.py" --run "$SCRATCHPAD" --session "${CLAUDE_CODE_SESSION_ID:-}"`. The ledger is
      the running tab; its worker and orchestration counts are measured from this job's
-     log and `$JOB/started`, and a run whose tokens cannot be read leaves no line. This
+     artifacts and `$JOB/started`, and a run whose tokens cannot be read leaves no line. This
      write heals only while the job dirs survive; the next preflight sweep can recover
      jobs missed by a serve that ended early.
    - Send ONE delta: a fresh fire (new `$JOB`, short ticket that states what the previous run got wrong, quotes the failing output, and scopes the fix). Do NOT use `codex exec resume` - resumed sessions rebuild config from the user's defaults, silently dropping the sandbox, and `--last` may grab a different session entirely. Fresh run + state on disk is the reliable path.

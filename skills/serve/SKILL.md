@@ -29,6 +29,7 @@ runs_used: 2 (fire, taste)
 limits: 0
 stage: taste plated; next: refire
 tier: <sol | luna | astra>
+worker: <codex | claude:label>
 security: <yes | no>
 baseline: <abs path to stage 1's pre-fire.patch>
 findings: <abs path to taste's findings.md>
@@ -52,10 +53,10 @@ If the arguments include `--security`, strip it from the task text, record
 `security: yes` in `state.md`, and pass `--security` to taste; otherwise record
 `security: no`.
 
-Fire picks a GPT-6 tier by task shape (see fire's tier
-table), or honors an explicit `--tier sol|luna|astra`. Record it in `state.md`
-(`tier: sol`) so the refire stage fires on the same tier; taste stays on `sol`
-(reviewer strength beats reviewer cost).
+For Codex implementation, fire picks a GPT-6 tier by task shape (see fire's tier
+table), or honors an explicit `--tier sol|luna|astra`. Record the Codex tier in
+`state.md` for refire. If fire starts on Claude, record `tier: sol` for any
+Codex refire. Taste stays on `sol`.
 
 Whenever implementer and reviewer share a lineage, say so in the final report.
 The default all-Codex line always does: Codex reviews its own diff (fresh
@@ -68,11 +69,13 @@ Before every stage, load its sibling skill with the Skill tool or a full read of
 its SKILL.md; never run a stage from memory or an earlier serve in the same session.
 
 1. **Fire** - per `/expo:fire`: preflight, ticket, backgrounded run, plating with
-   your own verification. Before launching, fire must leave `$JOB/tier` per its
-   "Choosing the model tier" section, alongside `pre-fire.patch`. Record the job's
+   your own verification. Before launching Codex, fire must leave `$JOB/tier` per its
+   "Choosing the model tier" section, alongside `pre-fire.patch`. On each
+   launch set `worker:` to `codex` or `claude:<label>` in state.md, and keep it through
+   later stages. Record the first job's
    `pre-fire.patch` path as `baseline:` in
    state.md - later stages scope against it. When fire plates, rewrite state.md in
-   full with its current `runs_used`, `baseline:`, `stage: fire plated; next: taste`,
+   full with its current `runs_used`, `worker:`, `baseline:`, `stage: fire plated; next: taste`,
    and no cooking `job:`; the stage is not finished until state.md says so. If plating fails verification, one delta
    round (it counts against the serve budget). The pipeline advances only on green
    verification: still red after the delta means fix it yourself if a surgical fix
@@ -85,7 +88,13 @@ its SKILL.md; never run a stage from memory or an earlier serve in the same sess
    `findings.md` path as `findings:`. When taste plates (or is skipped), rewrite
    state.md in full with the current `runs_used`, `findings:`, `stage: taste plated;
    next: refire`, and no cooking `job:`; the stage is not finished until state.md says
-   so. Before deciding to skip, materialise `$JOB/scope.patch` exactly as taste does
+   so. Before any taste, run `accounts.py pick --worker codex --repo <repo root>`
+   with `--after` for each Codex login already limited in this serve. On exit 3,
+   including after a taste hits its limit, record `not reviewed: no Codex login available`
+   for a first taste or `confirmation not run: no Codex login available` for a
+   confirmation taste in state.md and the final report. Skip the remaining review
+   and any pending refire, and advance to the final plate. With a login available, materialise
+   `$JOB/scope.patch` exactly as taste does
    and count its added and deleted content lines with `grep -cE '^[+-][^+-]'`. Skip
    only when that count is smaller than this machine's
    `taste.smallest_hit_diff_lines` from `scripts/tab.sh`; with no measured value,
@@ -115,14 +124,14 @@ check; outside-list paths are named, warned, and excluded from the stage delta.
   `$RUN/state.md` (its `job:` line names the log to tail), not conversation memory,
   so ticks survive compaction. A serve asks for 15-45 unattended minutes; the ticks
   are what make that tolerable.
-- Only interrupt the user for hard blockers: a run classified `limit` (stop and
+- Only interrupt the user for hard blockers: a `limit` with no available spillover (stop and
   report per [fire's failed-run plating rule](../fire/SKILL.md#plating---when-the-job-exits)),
   an auth error, verification still red after stage 1's delta (and any surgical
   fix of your own), a finding that survived its refire, or preflight failures.
 - Every safety rule of the underlying skills still applies: background always (fire's
   backgrounding rule included - never nest `&`, `nohup`, or `disown` in the command),
   never poll, per-job dirs, outcome checks before trusting results, baseline-aware diffs.
-- Budget: at most 5 Codex runs excluding attempts classified `limit` (fire, one delta if needed, taste, refire,
+- Budget: at most 5 runs including Claude spillover and excluding attempts classified `limit` (fire, one delta if needed, taste, refire,
   confirmation taste). The count lives in `$RUN/state.md`, not in your context;
   other failed runs and retries count. While `scripts/tab.sh` reports fewer than 10
   confirmation tastes (`confirmation.n` absent or < 10), taste after every refire
@@ -155,7 +164,7 @@ If the `limits:` count in `state.md` is above zero, every receipt line that carr
 
 One message: name that receipt's path, what shipped (files, summary), what taste found (confirmed findings and
 how the refire resolved them; refuted count), the verification output you ran
-yourself, and anything OPEN. If all stages came back clean, say so plainly - two
+yourself, and anything OPEN. If fire and taste both came back clean, say so plainly - two
 models in agreement, checks green, plate served.
 
 When the verdict is verified, end the report with the receipt's shareable summary line.

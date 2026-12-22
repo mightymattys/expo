@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append measured Codex jobs to expo's running ledger, or nothing."""
+"""Append measured worker jobs to expo's running ledger, or nothing."""
 import argparse
 import json
 import os
@@ -58,7 +58,7 @@ def reviewer_pin():
     return pins[0]
 
 
-def measured_job(job):
+def measured_codex(job):
     with open(os.path.join(job, "job.log"), encoding="utf-8") as source:
         text = source.read()
     lines = text.splitlines(keepends=True)
@@ -118,6 +118,70 @@ def measured_job(job):
         return None
     value = match.group(1).replace(",", "")
     return model, int(value), workdir
+
+
+def invalid_json_constant(value):
+    raise ValueError(f"{value} is not valid JSON")
+
+
+def measured_claude(job):
+    try:
+        with open(os.path.join(job, "exit"), encoding="utf-8") as source:
+            int(source.read())
+    except (OSError, ValueError):
+        return None
+
+    result = {}
+    with open(os.path.join(job, "stream.jsonl"), encoding="utf-8") as source:
+        for index, line in enumerate(source):
+            if index != 0 and not line.strip():
+                continue
+            try:
+                event = json.loads(line, parse_constant=invalid_json_constant)
+            except (ValueError, RecursionError):
+                return None
+            if not isinstance(event, dict):
+                return None
+            if index == 0:
+                if event.get("type") != "system" or event.get("subtype") != "init":
+                    return None
+                if event.get("apiKeySource") != "none":
+                    print("ledger-append: claude run not on a subscription login", file=sys.stderr)
+                    return None
+                init = event
+            result = event
+
+    if result.get("type") != "result":
+        return None
+    model = init.get("model")
+    workdir = init.get("cwd")
+    model_usage = result.get("modelUsage")
+    if (not isinstance(model, str) or not model or not isinstance(workdir, str) or not workdir
+            or not isinstance(model_usage, dict) or model not in model_usage):
+        return None
+    usage = result.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    counts = [usage.get("input_tokens"), usage.get("output_tokens")]
+    if any(type(count) is not int or count < 0 for count in counts):
+        return None
+
+    message = result.get("result")
+    if not isinstance(message, str):
+        return None
+    try:
+        with open(os.path.join(job, "result.md"), encoding="utf-8", newline="") as source:
+            if source.read().rstrip() != message.rstrip():
+                return None
+    except FileNotFoundError:
+        return None
+    return model, sum(counts), workdir
+
+
+MEASURE_WORKER = {
+    "codex": ("job.log", measured_codex),
+    "claude": ("stream.jsonl", measured_claude),
+}
 
 
 def started_stamp(job):
@@ -324,10 +388,23 @@ def repo_name(workdir):
 
 def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
                window_error=None):
-    log = os.path.join(job, "job.log")
     if not os.path.isdir(job):
         print(f"ledger-append: job directory not found: {job}", file=sys.stderr)
         return PER_DIR_ERROR
+    worker = "codex"
+    stamp = os.path.join(job, "worker")
+    if os.path.lexists(stamp):
+        try:
+            with open(stamp, encoding="utf-8") as source:
+                worker = source.read().strip()
+        except (OSError, UnicodeError) as error:
+            print(f"ledger-append: worker stamp ignored: {error}", file=sys.stderr)
+            return PER_DIR_ERROR
+    if worker not in MEASURE_WORKER:
+        print(f"ledger-append: worker stamp ignored: {worker}", file=sys.stderr)
+        return SKIPPED
+    log_name, measure = MEASURE_WORKER[worker]
+    log = os.path.join(job, log_name)
     verdict, classify_error = classify_stamp(job)
     if classify_error:
         print(f"ledger-append: classify stamp ignored: {classify_error}", file=sys.stderr)
@@ -343,7 +420,7 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
         measurement_status = PER_DIR_ERROR
     else:
         try:
-            measured = measured_job(job)
+            measured = measure(job)
         except Exception as error:
             print(f"ledger-append: cannot read job log: {error}", file=sys.stderr)
             measurement_status = PER_DIR_ERROR
@@ -392,6 +469,8 @@ def append_job(job, skill, lap, branch, session, repo_value, ledger, until=None,
         line["account"] = account
     if limited:
         line["limited_attempts"] = 1
+    if worker != "codex":
+        line["worker"] = worker
 
     try:
         parent = os.path.dirname(os.path.abspath(ledger))
