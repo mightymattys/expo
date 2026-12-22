@@ -324,7 +324,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   [6.1](https://artificialanalysis.ai/models/gpt-6-1-sol),
   [6](https://artificialanalysis.ai/models/gpt-6-sol)). The Coding Agent Index v2.1,
   read 2026-11-17, puts Codex + GPT-6.2 Sol (xhigh) at 50 against Claude Code + Opus 5.5
-  (max) at 58, so the chef still sits above the worker it reviews on that measure
+  (max) at 58, so the chef of that date sat above the worker it reviewed on that measure
   ([AA](https://artificialanalysis.ai/agents/coding-agents)). These independent results
   cover agent/model combinations at the named efforts, not expo's task-shape routing;
   treat the shape column as provisional until `bench/` measures it
@@ -372,7 +372,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   effort only, so its banner reports what an unpinned run would actually use.
 - Astra is available only through explicit `--tier astra`; task shape never selects it
   ([fire's tier table](../skills/fire/SKILL.md#choosing-the-model-tier)). Its current
-  route, `gpt-6.2-astra`, blends at $24, 2x the Opus 5.5 orchestrator's $12
+  route, `gpt-6.2-astra`, blends at $24, 2x the Opus 5.6 orchestrator's $12
   ([Astra pricing](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
   [Opus pricing](https://platform.claude.com/docs/en/about-claude/pricing)), so auto-selecting Astra
   would pay a per-token premium to delegate work the chef could do itself - a sharper
@@ -410,7 +410,7 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   line, never guess.
 - This makes the run's cost fully measured on both sides - a real API-list dollar split
   (worker tokens x worker blend vs orchestration tokens x Fable blend, Fable being the
-  conservative reference rather than the Opus 5.5 chef's own cheaper rate) - rather than a
+  conservative reference rather than the Opus 5.6 chef's own cheaper rate) - rather than a
   worker figure next to a cited counterfactual. The vs-Claude-only "10-20x" claim stays
   a citation, because that counterfactual genuinely isn't run per-fire.
 

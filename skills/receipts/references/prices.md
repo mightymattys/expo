@@ -74,14 +74,15 @@ unstated.
 | gpt-5.6-luna | 0.20 | 1.20 | 0.70 | https://developers.openai.com/api/docs/models/gpt-5.6-luna |
 | claude-fable-5 | 10.00 | 50.00 | 30.00 | https://platform.claude.com/docs/en/about-claude/pricing |
 | claude-fable-5-1 | 10.00 | 50.00 | 30.00 | https://platform.claude.com/docs/en/about-claude/pricing - same blend as Fable 5; its cheaper cache-read multiplier does not affect a 50/50 in/out blend |
-| claude-opus-5-5 | 4.00 | 20.00 | 12.00 | https://platform.claude.com/docs/en/about-claude/pricing |
+| claude-opus-5-6 | 4.00 | 20.00 | 12.00 | https://platform.claude.com/docs/en/models/opus-5-6/overview - verified 2026-12-22 |
+| claude-opus-5-5 | 4.00 | 20.00 | 12.00 | https://platform.claude.com/docs/en/about-claude/pricing - previous chef; kept because it appears as `orchestrator` on existing ledger rows |
 | claude-opus-5 | 5.00 | 25.00 | 15.00 | https://platform.claude.com/docs/en/about-claude/pricing - legacy but still served; kept because it orchestrates and appears as `orchestrator` on existing ledger rows |
 
 Only models the kitchen actually runs, plus known banner aliases whose logged names
-need receipt pricing, belong in this table (GPT-6 tiers as workers, Opus 5.5 as the
+need receipt pricing, belong in this table (GPT-6 tiers as workers, Opus 5.6 as the
 orchestrator whose own tokens a receipt prices, Fable 5 as the deliberately
-conservative reference blend that keeps the equal-volume delta a floor, and Opus 5
-because existing ledger rows name it as orchestrator). `gpt-6.1-terra` is priced only
+conservative reference blend that keeps the equal-volume delta a floor, and Opus 5.5 and 5
+because existing ledger rows name them as orchestrator). `gpt-6.1-terra` is priced only
 so a receipt that meets the name is not UNPRICED; it is not a route.
 Claude Fable 5.2's $8/$40 was considered and deliberately does not move the $30 Fable
 reference blend: Fable 5 and 5.1 are still served at $30, the reference is the most

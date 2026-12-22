@@ -5,6 +5,20 @@ expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas C
 
 ## Unreleased
 
+- **Usage limits are recognised.** A Codex run cut off by its limit is classified as
+  `limit` rather than a failure, carries `account` and `limited_attempts` in the
+  ledger, and does not count against a serve's run budget.
+- **Optional Claude spillover worker.** With a second Claude subscription listed in
+  `~/.config/expo/accounts.json`, fire can move a limit-hit job to it. The worker runs
+  sandboxed on a subscription login only, and repos whose settings could widen that
+  sandbox are refused. A real spillover run has not happened yet.
+  [Design and probes](docs/plans/account-fallback.md).
+- **The head chef is Claude Opus 5.6.** It lists at the same $4 input and $20 output per
+  MTok as Opus 5.5, so the $12 blend, the astra override-only rationale and the Fable
+  reference blend on receipts are unchanged. The Coding Agent Index figures quoted in
+  the docs were measured on Opus 5.5 and still say so. The Opus 5.5 price row stays
+  because existing ledger rows name it.
+  [Claude Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview).
 - **Standard API prices re-verified on 2026-12-13.** All existing rates and both
   Daybreak alias targets held. GPT-6.3 Astra is now available in Codex at the same
   Standard API rates as GPT-6.2 Astra ($8 input and $40 output per MTok for short

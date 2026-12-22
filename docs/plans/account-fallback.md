@@ -183,7 +183,7 @@ never fills in logins.
   ],
   "claude": [
     {"label": "melveo", "config_dir": "~/.claude-work",
-     "model": "claude-opus-5-5",
+     "model": "claude-opus-5-6",
      "repos": ["~/Developer/melveo*"]}
   ]
 }

@@ -4,7 +4,7 @@
 
 # expo
 
-**Opus 5.5 orchestrates and reviews; GPT-6 implements.**
+**Opus 5.6 orchestrates and reviews; GPT-6 implements.**
 
 *Your head chef doesn't chop onions.*
 
@@ -17,7 +17,7 @@
 
 <br>
 
-![expo flow: you hand the order to Claude, the head chef (Opus 5.5), who plans, writes the ticket, reviews every line, and re-runs the checks; the worker (GPT-6) implements in a sandbox with no say over what ships; a cross-review pinned to sol checks the diff; the run ends verified and served, with a measured cost receipt.](docs/expo-flow.png)
+![expo flow: you hand the order to Claude, the head chef (Opus 5.6), who plans, writes the ticket, reviews every line, and re-runs the checks; the worker (GPT-6) implements in a sandbox with no say over what ships; a cross-review pinned to sol checks the diff; the run ends verified and served, with a measured cost receipt.](docs/expo-flow.png)
 
 <sub>expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas Cupr (MIT) - the expediter who calls the orders and checks every plate at the pass. Same two-model kitchen; this line is actively developed here.</sub>
 
@@ -26,15 +26,15 @@
 ---
 
 A Claude Code plugin that splits coding between two frontier models the way a
-kitchen splits work. **Opus 5.5 plans, writes the ticket, reviews every diff line by
+kitchen splits work. **Opus 5.6 plans, writes the ticket, reviews every diff line by
 line, and re-runs the checks itself. Codex does the implementation,
 with no say over what ships.**
 
 The split is economic: the model that costs more per token spends those tokens on
-judgment, and the worker's cheaper tokens go to bulk. Opus 5.5 blends at $12 per MTok
+judgment, and the worker's cheaper tokens go to bulk. Opus 5.6 blends at $12 per MTok
 against `gpt-6.2-sol`'s $6; astra's $24 blend is 2x the chef's $12 and stays override-only.
 The Artificial Analysis Coding Agent Index v2.1 puts Codex + GPT-6.2 Astra (max) at 53
-against Claude Code + Opus 5.5 (max) at 58, adding a measured reason to the price gap
+against Claude Code + Opus 5.5 (max), the previous chef, at 58, adding a measured reason to the price gap
 ([AA, read 2026-11-17](https://artificialanalysis.ai/agents/coding-agents)).
 Everything runs on subscriptions you
 already have - no API keys.
@@ -100,10 +100,50 @@ reviewer strength beats reviewer cost. An `ultra` reasoning level stays off for
 delegated background runs wherever the chosen model offers one: it multiplies token
 spend by design, with nobody watching.
 
+## 🔁 Usage limits and a second Claude login
+
+A delegated Codex run that hits its usage limit is recognised as that, not as a
+broken run: it is recorded in the ledger, a serve does not count it against its run
+budget, and you are told why it stopped, with the reset time when one is known.
+
+If you also have a second Claude subscription, fire can spill such a job over to it.
+List the login in `~/.config/expo/accounts.json`, which you write yourself:
+
+```json
+{
+  "claude": [
+    {
+      "label": "work",
+      "config_dir": "~/.claude-work",
+      "model": "claude-opus-5-6",
+      "repos": ["~/Developer/work-*"]
+    }
+  ]
+}
+```
+
+Sign that directory in from your own terminal with
+`CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`, then run `/expo:mise` to check it.
+
+- **Spillover only.** Task shape never picks the Claude worker; it runs when no Codex
+  login is eligible, or when you ask for it with `--worker claude`.
+- **`repos` limits where a login may work**, so company quota stays on company repos.
+- **Subscription logins only.** `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are
+  unset for the worker.
+- **Some repos are refused.** If the repo's `.claude` settings, or the login's own,
+  carry `sandbox`, `env` or `apiKeyHelper`, they could widen what the worker may
+  write, so that login is not used there.
+- **Review stays on Codex.** With no Codex login available, the report says the change
+  was not reviewed.
+
+*Limit detection and the worker are covered by fixtures; a real spillover run has not
+happened yet.* Design and probe results:
+[docs/plans/account-fallback.md](docs/plans/account-fallback.md).
+
 ## 🧾 Receipts - every number measured, nothing guessed
 
-- **Ledger** (`~/.expo/ledger.jsonl`): every Codex-route run appends one line -
-  worker tokens from the job log, plus a measured `claude_tokens` figure for the
+- **Ledger** (`~/.expo/ledger.jsonl`): every delegated run appends one line -
+  worker tokens from the job log (or the Claude worker's stream), plus a measured `claude_tokens` figure for the
   head chef's own spend on that round trip, read from the session transcript.
 - **Run receipts** (`.expo/receipts/`): every serve and simmer drops a per-run
   receipt - measured tokens on both sides, an API-list dollar split, the diff,
@@ -299,7 +339,7 @@ bench/                the fixture, task specs and measured arms behind the numbe
 scripts/check.sh      the executable invariant list - CI runs it on every push; `--quiet` prints only FAIL/warn and the summary
 scripts/diffscan.py   counted change facts from a diff, for routing a large review
 scripts/accounts.py   picks the subscription login for a delegated run and classifies why a run failed
-scripts/ledger-append.py  measured Codex job ledger lines, singly or by idempotent run/scratchpad sweep
+scripts/ledger-append.py  measured worker job ledger lines, singly or by idempotent run/scratchpad sweep
 scripts/orch-tokens.py  orchestration tokens for one window, from the session transcript
 scripts/tab.sh        the running tab across every repo, from ~/.expo/ledger.jsonl - with taste hit rate and the measured skip floor; `--findings` tallies defect classes
 scripts/bench.sh      renders the benchmark arms into bench/RESULTS.md

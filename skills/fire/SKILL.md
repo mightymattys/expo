@@ -60,9 +60,9 @@ Repo-level standards (build commands, conventions, do-not-touch areas) belong in
 
 The GPT-6 tiers are chosen by task shape. You already classify every
 task by shape to decide *whether* to fire - the same classification picks the tier,
-for free. Astra is an explicit, override-only tier: its blend is twice the Opus 5.5
+for free. Astra is an explicit, override-only tier: its blend is twice the Opus 5.6
 orchestrator's (see [prices](../receipts/references/prices.md)), and the Coding Agent
-Index puts GPT-6.2 Astra at 53 against Opus 5.5 at 58
+Index puts GPT-6.2 Astra at 53 against the previous chef, Opus 5.5, at 58
 ([AA](https://artificialanalysis.ai/agents/coding-agents)), so task shape must never select it.
 The table presupposes the fire-vs-cook gate already passed: it decides who gets the
 ticket, never whether to delegate.
