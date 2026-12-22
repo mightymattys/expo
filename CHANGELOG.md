@@ -3,7 +3,7 @@
 expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas Cupr
 (MIT). Versions before 0.6.0 are sous-chef history; the fork begins at 0.6.0.
 
-## Unreleased
+## 0.25.0 - 2026-12-22
 
 - **Usage limits are recognised.** A Codex run cut off by its limit is classified as
   `limit` rather than a failure, carries `account` and `limited_attempts` in the

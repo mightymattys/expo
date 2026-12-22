@@ -272,7 +272,7 @@ worker.
 | P3 agy | agy section, invariant 3, soft-deny detection | One real agy fire ledgered and reviewed |
 | P4 Pipeline | serve, refire and simmer carry `worker:`; the lineage note; worker fallback | A serve with `--worker grok` completes; a forced preflight failure falls back correctly |
 | P5 Evidence | Worker runs on the four tasks; WORKERS report; measured fallback routes; invariant 5 | The fallback table cites verified measurements |
-| P6 Surface | **Done.** README, cited design notes, AGENTS.md map, templates, manifests, diagram HTML, and changelog | Release checks green |
+| P6 Surface | **Done, released in 0.25.0.** README, cited design notes, AGENTS.md map, templates, manifests, diagram HTML, and changelog | Release checks green |
 
 **Approach.** P1 through P4 are spec-able and go through `expo:fire` stage by stage,
 with each diff reviewed line by line. P0 and P5 need live runs on the user's

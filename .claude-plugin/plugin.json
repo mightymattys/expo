@@ -1,7 +1,7 @@
 {
   "name": "expo",
   "description": "Claude plans, delegates, and reviews. Codex implements by default, with Grok and Gemini as optional workers. /serve runs the whole line autonomously (implement, cross-review, fix, verify), /fire delegates specced implementation, /taste runs cross-model review, /refire fixes findings, /simmer loops the worker under Claude's judgment, /mise sets up the kitchen, and /receipts prints the check.",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "author": {
     "name": "Matěj Štipčák"
   },
