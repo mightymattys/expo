@@ -1,6 +1,6 @@
 {
   "name": "expo",
-  "description": "Claude plans, delegates, and tastes every plate. Codex does the knife work. A Claude Code plugin for the orchestrator/implementer split: /serve runs the whole line autonomously (implement, cross-review, fix, verify), /fire hands specced implementation to the worker, /taste runs cross-model review, /refire fixes what the review found, /simmer loops the worker under Claude's judgment, /mise sets up the kitchen, /receipts prints the check.",
+  "description": "Claude plans, delegates, and reviews. Codex implements by default, with Grok and Gemini as optional workers. /serve runs the whole line autonomously (implement, cross-review, fix, verify), /fire delegates specced implementation, /taste runs cross-model review, /refire fixes findings, /simmer loops the worker under Claude's judgment, /mise sets up the kitchen, and /receipts prints the check.",
   "version": "0.24.1",
   "author": {
     "name": "Matěj Štipčák"
@@ -13,7 +13,9 @@
     "delegation",
     "orchestration",
     "cross-model-review",
-    "gpt-5.6",
+    "gpt-6",
+    "grok",
+    "gemini",
     "claude-code",
     "multi-agent"
   ]

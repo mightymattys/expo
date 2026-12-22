@@ -4,7 +4,7 @@
 
 # expo
 
-**Opus 5.6 orchestrates and reviews; GPT-6 implements.**
+**Opus 5.6 orchestrates and reviews. Codex is the default implementer.**
 
 *Your head chef doesn't chop onions.*
 
@@ -13,11 +13,11 @@
 ![MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757)
 ![Codex CLI ≥ 0.134](https://img.shields.io/badge/Codex_CLI-%E2%89%A50.134-black)
-![Worker: GPT-6](https://img.shields.io/badge/worker-GPT--6-4a9eff)
+![Workers: Codex, Grok, agy](https://img.shields.io/badge/workers-Codex%20%7C%20Grok%20%7C%20agy-4a9eff)
 
 <br>
 
-![expo flow: you hand the order to Claude, the head chef (Opus 5.6), who plans, writes the ticket, reviews every line, and re-runs the checks; the worker (GPT-6) implements in a sandbox with no say over what ships; a cross-review pinned to sol checks the diff; the run ends verified and served, with a measured cost receipt.](docs/expo-flow.png)
+![Claude Opus 5.6 plans and writes the ticket. The selected worker implements in a sandbox with no say over what ships, Codex sol reviews the diff, and Claude re-runs the checks and reports measured costs.](docs/expo-flow.png)
 
 <sub>expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas Cupr (MIT) - the expediter who calls the orders and checks every plate at the pass. Same two-model kitchen; this line is actively developed here.</sub>
 
@@ -25,10 +25,9 @@
 
 ---
 
-A Claude Code plugin that splits coding between two frontier models the way a
-kitchen splits work. **Opus 5.6 plans, writes the ticket, reviews every diff line by
-line, and re-runs the checks itself. Codex does the implementation,
-with no say over what ships.**
+A Claude Code plugin that splits orchestration from implementation. **Opus 5.6
+plans, writes the ticket, reviews every diff line by line, and re-runs the checks
+itself. The selected worker implements the ticket, with no say over what ships.**
 
 The split is economic: the model that costs more per token spends those tokens on
 judgment, and the worker's cheaper tokens go to bulk. Opus 5.6 blends at $12 per MTok
@@ -36,8 +35,7 @@ against `gpt-6.2-sol`'s $6; astra's $24 blend is 2x the chef's $12 and stays ove
 The Artificial Analysis Coding Agent Index v2.1 puts Codex + GPT-6.2 Astra (max) at 53
 against Claude Code + Opus 5.5 (max), the previous chef, at 58, adding a measured reason to the price gap
 ([AA, read 2026-11-17](https://artificialanalysis.ai/agents/coding-agents)).
-Everything runs on subscriptions you
-already have - no API keys.
+The default setup runs on Claude and ChatGPT subscriptions.
 
 > Codex saying "tests pass" is a sentence; `pnpm test` output is a fact.
 > Claude re-runs everything itself.
@@ -78,7 +76,7 @@ what remains is goal-shaped, it offers to continue as a simmer.
 | `/expo:fire` | Write the ticket, delegate one implementation run, review the diff against a pre-fire baseline, verify. |
 | `/expo:taste` | Cross-model review, read-only. Claude validates every finding against the code and filters false positives before you see them. |
 | `/expo:refire` | Turn the confirmed findings from a taste into one scoped fix run, then re-verify each finding at its cited location. |
-| `/expo:mise` | Setup: Codex CLI + auth checks, delegation profile, `AGENTS.md` scaffold, routing policy. Once per machine, once per repo. |
+| `/expo:mise` | Setup: worker CLI and auth checks, Codex delegation profile, `AGENTS.md` scaffold, routing policy. Once per machine, once per repo. |
 | `/expo:receipts` | Print the check: the repo's last ten run receipts as a table with a savings total. |
 
 ## 🎚️ Model tiers - the right knife for the job
@@ -125,8 +123,8 @@ List the login in `~/.config/expo/accounts.json`, which you write yourself:
 Sign that directory in from your own terminal with
 `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`, then run `/expo:mise` to check it.
 
-- **Spillover only.** Task shape never picks the Claude worker; it runs when no Codex
-  login is eligible, or when you ask for it with `--worker claude`.
+- **Spillover only.** Task shape never picks the Claude worker; fire tries it after a
+  Codex usage limit, or when you ask for it with `--worker claude`.
 - **`repos` limits where a login may work**, so company quota stays on company repos.
 - **Subscription logins only.** `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are
   unset for the worker.
@@ -140,11 +138,45 @@ Sign that directory in from your own terminal with
 happened yet.* Design and probe results:
 [docs/plans/account-fallback.md](docs/plans/account-fallback.md).
 
+## Optional Grok and Gemini workers
+
+expo launches both CLIs directly. Select either with `--worker grok` or
+`--worker agy` on `fire`, `serve`, `refire`, or `simmer`. Codex stays first
+choice for every task shape.
+
+- **Grok** uses Grok Build CLI ≥ 1.0.116 with `grok-4.7`. Six environment
+  variables disable import of the user's Claude agents, hooks, MCP servers,
+  rules, and skills, plus managed MCP servers. `--sandbox workspace` confines
+  project writes to the workspace. On macOS, Grok commands have network access.
+- **agy** uses Antigravity CLI ≥ 1.6.1 with `gemini-4-hydrogen-high` or
+  `gemini-4-hydrogen-medium` for mechanical work. Its Seatbelt sandbox depends on
+  the [PreToolUse guard](scripts/agy-guard.sh), which `mise` installs into
+  `~/.gemini/config` only with your consent and fire verifies at preflight.
+  Without the guard, agy's headless agent can retry commands with
+  `BypassSandbox` and run outside Seatbelt. Guarded commands have no network access.
+- **Fallback.** After a Codex limit, fire tries Claude spillover first. When
+  spillover is unavailable, or Codex fails preflight, fire offers the first
+  eligible Grok or agy worker for that shape whose preflight passes. Trying a
+  second Codex login is deferred. If an explicit Grok or agy choice fails
+  preflight, fire offers Codex. For switches between Codex and Grok or agy, an
+  autonomous policy switches and announces. Manual routing asks first.
+  `$JOB/fallback` records the reason.
+  [Fire's fallback workers table](skills/fire/SKILL.md#fallback-workers).
+- **Review.** Taste stays on Codex sol. When it runs after a Grok, agy, or
+  Claude implementation, the review is cross-lineage.
+
+Grok and agy quota-limit messages are still uncaptured, so a limit is reported
+as a failure and triggers no switch. A real Codex-to-Grok or Codex-to-agy
+fallback run is still pending. Whether agy reads the repo's `AGENTS.md` is
+unverified. [Plan and live probes](docs/plans/multi-worker.md).
+
 ## 🧾 Receipts - every number measured, nothing guessed
 
 - **Ledger** (`~/.expo/ledger.jsonl`): every delegated run appends one line -
-  worker tokens from the job log (or the Claude worker's stream), plus a measured `claude_tokens` figure for the
-  head chef's own spend on that round trip, read from the session transcript.
+  worker tokens from the Codex job log or the Claude, Grok, or agy stream, plus
+  the head chef's measured `claude_tokens` from the session transcript.
+  Grok and agy use the same uncached input plus output basis as Codex and
+  record cache reads separately. Gemini output pricing includes thinking tokens.
 - **Run receipts** (`.expo/receipts/`): every serve and simmer drops a per-run
   receipt - measured tokens on both sides, an API-list dollar split, the diff,
   the verdict, a paste-ready summary. `/expo:receipts` prints the last ten.
@@ -170,7 +202,7 @@ around the block. Choose manual or autonomous routing in `/mise`.
 `workspace-write` sandbox with approvals off, and reviews run `read-only`.
 
 **One source of truth for standards.** Repo conventions live in `AGENTS.md`,
-which the worker re-reads on every run. Claude reads the same file via an
+which Codex re-reads on every run. Claude reads the same file via an
 `@AGENTS.md` import in `CLAUDE.md`.
 
 **Background always, polling never.** Delegated runs execute via
@@ -205,7 +237,7 @@ Full sources for these and every other decision: [docs/design.md](docs/design.md
 <summary><b>What does this cost me?</b></summary>
 <br>
 
-Two subscriptions: any Claude plan for Claude Code, and a ChatGPT plan for Codex -
+The default setup uses any Claude plan for Claude Code and a ChatGPT plan for Codex -
 `codex login`, no API key needed. Subscription auth is the first-class path for
 headless runs: `codex exec` reuses the saved login, tokens auto-refresh even
 mid-run, and fire unsets the two env vars (`CODEX_API_KEY`, `CODEX_ACCESS_TOKEN`)
@@ -254,7 +286,11 @@ terra to keep the tier constant against the smaller ones; fire's own table would
 arguably route it to sol at the [current blend](skills/receipts/references/prices.md),
 and this benchmark does not model what that would have cost.
 
-Your own runs measure both sides live too: worker tokens from the job log,
+The worker comparison has 12 verified runs, one per worker per task. Codex had
+the lowest estimated total cost on every task shape in this sample and stays
+the default. [Worker benchmark and fallback eligibility](bench/WORKERS.md).
+
+Your own runs measure both sides live too: worker tokens from the job log or stream,
 orchestration tokens from the session transcript, dollar split at API-list blends on
 every receipt. The upstream project published a seeded three-task benchmark reporting
 roughly 10-20x on a previous model generation
@@ -335,7 +371,7 @@ templates/            AGENTS.md scaffold, CLAUDE.md routing blocks
 docs/design.md        the receipts: sources for every design decision
 docs/benchmark.md     how the cost comparison is measured, and what it does not measure
 docs/diffscan.md      what the change scan counts, and the lists it counts with
-bench/                the fixture, task specs and measured arms behind the numbers
+bench/                fixture, task specs and measurements, including bench/workers.jsonl and bench/WORKERS.md
 scripts/check.sh      the executable invariant list - CI runs it on every push; `--quiet` prints only FAIL/warn and the summary
 scripts/diffscan.py   counted change facts from a diff, for routing a large review
 scripts/accounts.py   picks the subscription login for a delegated run and classifies why a run failed
@@ -343,7 +379,7 @@ scripts/agy-guard.sh  agy PreToolUse guard - keeps expo worker commands inside t
 scripts/ledger-append.py  measured worker job ledger lines, singly or by idempotent run/scratchpad sweep
 scripts/orch-tokens.py  orchestration tokens for one window, from the session transcript
 scripts/tab.sh        the running tab across every repo, from ~/.expo/ledger.jsonl - with taste hit rate and the measured skip floor; `--findings` tallies defect classes
-scripts/bench.sh      renders the benchmark arms into bench/RESULTS.md
+scripts/bench.sh      renders the benchmark reports in bench/RESULTS.md and bench/WORKERS.md
 scripts/release.sh    the release gate: check, bump, stamp the changelog, publish
 scripts/stamp-changelog.py  turns the Unreleased heading into a dated one
 ```

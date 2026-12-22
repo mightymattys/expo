@@ -1,6 +1,6 @@
 {
   "name": "expo",
-  "description": "Claude orchestrates and reviews; Codex implements. Your head chef doesn't chop onions.",
+  "description": "Claude orchestrates and reviews. Codex implements by default, with Grok and Gemini as optional workers. Your head chef doesn't chop onions.",
   "owner": {
     "name": "Matěj Štipčák"
   },
@@ -8,7 +8,8 @@
     {
       "name": "expo",
       "source": "./",
-      "description": "Claude orchestrates and reviews; Codex implements. Your head chef doesn't chop onions."
+      "description": "Claude orchestrates and reviews. Codex implements by default, with Grok and Gemini as optional workers. Your head chef doesn't chop onions.",
+      "keywords": ["gpt-6", "grok", "gemini"]
     }
   ]
 }

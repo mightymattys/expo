@@ -299,6 +299,47 @@ doc, or a measured comparison - collected via a multi-source research sweep on
   [S0 results](plans/account-fallback.md#s0-results-2026-12-21)
   [Spillover design](plans/account-fallback.md#5-s3---claude-spillover-worker-decision-d2)
 
+## Multiple workers
+
+- **Native adapters.** expo calls Grok Build and Antigravity CLI directly, bypassing
+  Codex provider configuration so each CLI supplies its own sandbox and result
+  stream. sous-chef's Route D was the precedent for headless Grok. The live probes
+  established the stream formats and pinned invocations used by expo.
+  [Route D](plans/multi-worker.md#prior-art-sous-chef-route-d),
+  [P0 probes](plans/multi-worker.md#p0-results-so-far-2026-12-21).
+- **Sandbox guard.** Grok's six isolation variables disable import of Claude
+  agents, hooks, MCP servers, rules and skills, plus managed MCP servers. Its
+  workspace sandbox confines project writes. Its commands have network access
+  on macOS. agy retried blocked commands with
+  `BypassSandbox` in the headless probe. The PreToolUse guard denied those retries
+  and kept the commands inside Seatbelt. Mise installs it into `~/.gemini/config`
+  with consent, and fire verifies the installed hook before using agy.
+  [P0 isolation probes](plans/multi-worker.md#p0-results-so-far-2026-12-21),
+  [Unreleased changes](../CHANGELOG.md#unreleased).
+- **Evidence gate.** Automatic selection of Grok or agy is limited to fallback.
+  Eligibility requires a verified, priced run on every benchmark task of the
+  shape, with candidates ordered by estimated total cost. Codex had the lowest
+  estimated total on each shape across 12 verified runs, one per worker per
+  task, so it remains the first choice for every shape. Explicit worker selection
+  is also available. [Worker benchmark](../bench/WORKERS.md),
+  [P5 decision](plans/multi-worker.md#p5-results-2026-12-22),
+  [Unreleased changes](../CHANGELOG.md#unreleased).
+- **Fallback order.** After a Codex limit, fire tries Claude spillover before
+  offering a benchmark-eligible worker. A second Codex login is deferred.
+  Codex preflight failure can also trigger Grok or agy fallback. An explicit
+  Grok or agy choice can fall back to Codex on preflight failure. For switches
+  between Codex and Grok or agy, autonomous routing switches and announces,
+  manual routing asks, and `$JOB/fallback` records the reason.
+  [Unreleased changes](../CHANGELOG.md#unreleased),
+  [Account fallback phases](plans/account-fallback.md#phases).
+- **Token basis.** The Grok and agy ledger fixtures use uncached input plus output
+  from the worker stream, on the same basis as Codex, with cache reads tracked
+  separately. Gemini output pricing includes thinking tokens, which agy already
+  includes in its output count. [Grok fixture](../scripts/fixtures/ledger-grok-clean.expected),
+  [agy fixture](../scripts/fixtures/ledger-agy-clean.expected),
+  [P0 usage probes](plans/multi-worker.md#p0-results-so-far-2026-12-21),
+  [Pricing and sources](../skills/receipts/references/prices.md).
+
 ## Why fire picks a GPT-6 tier by task shape
 
 - GPT-6 ships three tiers (astra/sol/luna); their current blends live in

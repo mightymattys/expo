@@ -15,12 +15,13 @@
 - Keep cooking yourself: one-file surgical fixes, unresolved design questions, work
   that needs conversation context a ticket can't carry.
 - expo:simmer stays explicit-ask only - it creates a branch and makes commits.
-- The GPT-6 tier (sol/luna) is picked per task by fire's tier table - the
-  same shape call that decides whether to delegate; `--tier` overrides. The
-  announcement names the model and tier; taste always reviews on sol.
+- Codex is the default worker. Fire picks its tier (sol/luna) using the same
+  task shape that decides whether to delegate. `--tier` overrides the Codex tier.
+  The announcement names the worker and model, and the tier for Codex.
+  Taste always reviews on Codex sol.
 - Never fire silently - the one-line announcement is the safety valve autonomy keeps.
-- Never poll a running Codex job; fire it in the background and let completion notify
-  you - paced progress ticks read from the local job log (fire's "While it cooks")
+- Never poll a running worker job; fire it in the background and let completion notify
+  you - paced progress ticks read from local job output (fire's "While it cooks")
   are narration, not polling.
-- Review every Codex diff carefully, line by line; run verification commands yourself -
+- Review every worker diff carefully, line by line; run verification commands yourself -
   claims are not evidence.

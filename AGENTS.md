@@ -1,9 +1,10 @@
 # expo
 
-A Claude Code plugin: Claude (Opus 5.6) orchestrates and reviews; GPT-6 (Codex CLI)
-implements. This repo is the plugin itself - there is no build
-step and nothing to compile; the plugin is markdown, JSON, and TOML. The one exception
-is `bench/project`, a Python fixture the benchmark edits.
+A Claude Code plugin where Claude (Opus 5.6) orchestrates and reviews. Codex
+implements by default, with Grok and agy as optional workers. The plugin uses
+Markdown, JSON, and TOML, with executable logic in `scripts/` - there is no build
+step and nothing to compile. The one exception is `bench/project`, a Python fixture
+the benchmark edits.
 
 ## Map
 
@@ -11,10 +12,12 @@ is `bench/project`, a Python fixture the benchmark edits.
 - `skills/serve|fire|taste|refire|simmer|mise|receipts/` - the seven skills (each `SKILL.md` + optional `references/`)
 - `codex/` - Codex-side delegation profile shipped to `~/.codex/`
 - `templates/` - files `/mise` scaffolds into user repos and `~/.claude/CLAUDE.md`
+- `scripts/agy-guard.sh` - PreToolUse hook for agy's Seatbelt sandbox
 - `docs/design.md` - research receipts behind every design decision
-- `bench/` - the cost evidence: a dependency-free Python fixture both benchmark arms
-  edit, the task specs, the measured arms, and the rendered table. The only code in the
-  repo that is not the plugin; it is never shipped to users.
+- `bench/` - the cost evidence: a dependency-free Python fixture the benchmark arms
+  edit, the task specs, the measured arms (`results.jsonl`, `workers.jsonl`) and the
+  rendered tables (`RESULTS.md`, `WORKERS.md`). The only code in the repo that is not
+  the plugin; it is never shipped to users.
 
 ## Working agreements
 

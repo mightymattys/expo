@@ -26,6 +26,42 @@ expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas C
   [OpenAI pricing](https://developers.openai.com/api/docs/pricing),
   [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
   [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+- **Native Grok worker.** expo calls Grok Build CLI ≥ 1.0.116 directly with
+  `grok-4.7`. Six environment variables disable Claude agents, hooks, MCP
+  servers, rules and skills, plus managed MCP servers. Project writes use
+  `--sandbox workspace`. Commands have network access on macOS.
+  [Multi-worker plan and live probes](docs/plans/multi-worker.md).
+- **Native agy worker with a sandbox guard.** expo calls Antigravity CLI ≥ 1.6.1
+  directly with `gemini-4-hydrogen-high` or `gemini-4-hydrogen-medium` for
+  mechanical work. Its headless agent can retry blocked commands with
+  `BypassSandbox`. The PreToolUse guard denies those retries to keep commands in
+  Seatbelt. Mise installs the guard into `~/.gemini/config` with consent, and
+  fire verifies it before launch. Whether agy reads `AGENTS.md` is unverified.
+- **Worker selection across the pipeline.** Fire, serve, refire and simmer accept
+  `--worker grok` or `--worker agy`. Serve records the worker, refire reuses a
+  Grok or agy implementation worker, and simmer carries its worker across laps.
+  Taste stays on Codex sol, giving Grok, agy and Claude implementations a
+  cross-lineage review when Codex is available.
+- **Evidence-gated worker fallback.** After a Codex limit, fire tries Claude
+  spillover first. When no spillover is available, or Codex fails preflight, fire
+  offers the first benchmark-eligible Grok or agy worker for the shape whose
+  preflight passes. Second Codex login support is deferred. An explicit Grok or
+  agy choice that fails preflight can switch to Codex. For switches between
+  Codex and Grok or agy, autonomous routing switches and announces, manual
+  routing asks, and `$JOB/fallback` records the reason. Grok and agy quota-limit
+  messages are uncaptured, so limits are reported as failures without a switch.
+  A real Codex fallback to either worker is still pending.
+- **Worker benchmark.** 12 verified runs, one per worker per task, put Codex at
+  the lowest estimated total cost on every shape in this sample. Codex remains
+  the default. Fallback eligibility requires a verified, priced run on every
+  task of the shape. Eligible workers are ordered by estimated total cost. The
+  ledger reads Grok and agy usage from their streams on the same uncached input
+  plus output basis as Codex, with cache reads recorded separately.
+  [Worker benchmark](bench/WORKERS.md).
+- **Gemini Hydrogen prices.** The price table adds `gemini-4-hydrogen` and its
+  high and medium aliases at $1.50 input and $7.50 output per MTok. The output
+  rate includes thinking tokens, which agy already counts in output.
+  [Price table and sources](skills/receipts/references/prices.md).
 
 ## 0.24.1 - 2026-12-02 - the sol promotion ended
 
