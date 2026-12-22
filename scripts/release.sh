@@ -138,13 +138,6 @@ if [ -z "$dirty" ] && [ "$ahead" -eq 0 ] && [ "$resume_refresh" = false ]; then
 fi
 
 if [ "$resume_push" = false ] && [ "$resume_refresh" = false ]; then
-  # Check BEFORE bumping - a failed check must not leave a half-applied bump in the
-  # tree, where a rerun would double-bump the version.
-  if ! bash scripts/check.sh; then
-    err "full check failed"
-    exit 1
-  fi
-
   plugin_backup=$(mktemp) || { err "cannot create backup file"; exit 1; }
   cp .claude-plugin/plugin.json "$plugin_backup" || {
     err "cannot capture plugin version before bump"
@@ -215,6 +208,14 @@ PY
     exit 1
   fi
   ok "changelog: $stamped"
+
+  # Check AFTER stamping, on exactly what ships. 0.25.0 passed a pre-bump check, then
+  # the stamp renamed Unreleased and left docs links to #unreleased dangling on main.
+  # A failure exits non-zero, so release_exit restores the bump - no double-bump on rerun.
+  if ! bash scripts/check.sh; then
+    err "full check failed on the stamped release"
+    exit 1
+  fi
 
   if ! git add -A; then
     err "git add failed"

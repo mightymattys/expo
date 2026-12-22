@@ -3,6 +3,14 @@
 expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas Cupr
 (MIT). Versions before 0.6.0 are sous-chef history; the fork begins at 0.6.0.
 
+## Unreleased
+
+- **The release check runs on what ships.** `release.sh` ran `check.sh` before
+  stamping the changelog, so 0.25.0 shipped three `docs/design.md` links to
+  `#unreleased` that the stamp had just orphaned. The one full check now runs
+  after the bump and stamp, and a failure restores both. `check.sh` asserts the
+  order.
+
 ## 0.25.0 - 2026-12-22
 
 - **Usage limits are recognised.** A Codex run cut off by its limit is classified as

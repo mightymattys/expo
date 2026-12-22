@@ -73,6 +73,18 @@ else
 fi
 # gh's {owner}/{repo} placeholder resolves to the UPSTREAM repo on a fork - verified
 # here, where it pointed at tomascupr/sous-chef. A release must never be aimed there.
+# The full check must run on the stamped tree: 0.25.0 checked before the stamp and
+# shipped dangling #unreleased links.
+rs_stamp_line=$(grep -n 'scripts/stamp-changelog.py' scripts/release.sh | head -1 | cut -d: -f1)
+rs_check_line=$(grep -n 'bash scripts/check.sh' scripts/release.sh | tail -1 | cut -d: -f1)
+if [ -z "$rs_stamp_line" ] || [ -z "$rs_check_line" ]; then
+  err "release.sh stamp or full-check line not found - check ordering unverified"
+elif [ "$rs_check_line" -gt "$rs_stamp_line" ] &&
+  [ "$(grep -c 'bash scripts/check.sh' scripts/release.sh)" -eq 1 ]; then
+  ok "release.sh runs the full check once, after stamping the changelog"
+else
+  err "release.sh must run the full check once, after stamp-changelog.py"
+fi
 if grep -Eq 'Co-Authored-By: Claude (Fable|Opus|Sonnet|Haiku|Mythos)' scripts/release.sh; then
   err "release.sh hardcodes a model in its co-author trailer - it goes stale on every chef change; use EXPO_CO_AUTHOR"
 else
