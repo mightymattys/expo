@@ -11,7 +11,8 @@ expo is a fork of [sous-chef](https://github.com/tomascupr/sous-chef) by Tomas C
 - **Optional Claude spillover worker.** With a second Claude subscription listed in
   `~/.config/expo/accounts.json`, fire can move a limit-hit job to it. The worker runs
   sandboxed on a subscription login only, and repos whose settings could widen that
-  sandbox are refused. A real spillover run has not happened yet.
+  sandbox are refused. The worker has run one real task; a switch triggered by a live Codex limit has not
+  happened yet.
   [Design and probes](docs/plans/account-fallback.md).
 - **The head chef is Claude Opus 5.6.** It lists at the same $4 input and $20 output per
   MTok as Opus 5.5, so the $12 blend, the astra override-only rationale and the Fable
